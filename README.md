@@ -135,13 +135,28 @@ python src/train.py
 
 ---
 
+### Modern SOTA Upgrades (Placement Features)
+* **Rotary Position Embeddings (RoPE)**: Implemented in [embeddings.py](file:///c:/Python%20projects/llmmodel/src/embeddings.py), RoPE encodes relative positions using complex multiplication / 2D rotations, enabling superior context extrapolation as seen in LLaMA 3.
+* **RMSNorm (Root Mean Square Normalization)**: Implemented in [layers.py](file:///c:/Python%20projects/llmmodel/src/layers.py), RMSNorm replaces standard LayerNorm for faster activation scaling without mean computation.
+* **SwiGLU Activation**: Implemented in [layers.py](file:///c:/Python%20projects/llmmodel/src/layers.py), SwiGLU provides gated non-linear transformations for better representations.
+* **KV Caching**: Implemented in [attention.py](file:///c:/Python%20projects/llmmodel/src/attention.py) and [generate.py](file:///c:/Python%20projects/llmmodel/src/generate.py), caching previous Key and Value states speeds up autoregressive inference from $\mathcal{O}(N^2)$ to $\mathcal{O}(N)$ per token.
+
+---
+
 ## Placement Questions & Answers
 
 **Q1: Why do we divide by $\sqrt{d_k}$ in Scaled Dot-Product Attention?**
-*   *Answer*: As the embedding size $d_k$ increases, the magnitude of the dot products grows. Large dot products push the softmax function into regions with extremely small gradients (vanishing gradients). Dividing by $\sqrt{d_k}$ scales variance back to 1, stabilizing training.
+* *Answer*: As the embedding size $d_k$ increases, the magnitude of the dot products grows. Large dot products push the softmax function into regions with extremely small gradients (vanishing gradients). Dividing by $\sqrt{d_k}$ scales variance back to 1, stabilizing training.
 
 **Q2: What is the difference between Pre-LN and Post-LN?**
-*   *Answer*: Post-LN applies LayerNorm *after* the residual addition ($x + \text{Sublayer}(x)$), which can lead to unstable gradient propagation in very deep networks. Pre-LN (used in GPT-2/3 and our implementation) applies LayerNorm *before* entering the sublayer ($x + \text{Sublayer}(\text{LN}(x))$), allowing gradients to flow unimpeded through the residual connection.
+* *Answer*: Post-LN applies LayerNorm *after* the residual addition ($x + \text{Sublayer}(x)$), which can lead to unstable gradient propagation in very deep networks. Pre-LN (used in GPT-2/3 and our implementation) applies LayerNorm *before* entering the sublayer ($x + \text{Sublayer}(\text{LN}(x))$), allowing gradients to flow unimpeded through the residual connection.
 
 **Q3: How does Byte Pair Encoding (BPE) handle Out-Of-Vocabulary (OOV) tokens?**
-*   *Answer*: Since BPE builds its vocabulary starting from single characters, any unseen word can be split down to its component characters (or base subwords), preventing OOV failures.
+* *Answer*: Since BPE builds its vocabulary starting from single characters, any unseen word can be split down to its component characters (or base subwords), preventing OOV failures.
+
+**Q4: Why prefer Rotary Position Embeddings (RoPE) over Sinusoidal Positional Embeddings?**
+* *Answer*: Sinusoidal embeddings add static position vectors directly to token embeddings. RoPE rotates Query and Key representations in complex vector space based on token positions. This naturally preserves relative distance properties ($\mathbf{q}_m^T \mathbf{k}_n$ depends only on $m - n$), allowing the model to extrapolate beyond the context lengths trained on.
+
+**Q5: How does KV Caching reduce computational complexity during generation?**
+* *Answer*: In standard autoregressive generation, generating the $N$-th token requires recomputing Attention keys and values for all $N-1$ previous tokens ($\mathcal{O}(N^2)$). KV Caching stores key and value activations in memory, requiring computation only for the newly generated single token ($\mathcal{O}(N)$ complexity per token).
+

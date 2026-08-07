@@ -14,6 +14,7 @@ NUM_BLOCKS = 6         # Number of stacked Transformer blocks
 DROPOUT = 0.2          # Fraction of activations to randomly set to zero for regularization
 LEARNING_RATE = 3e-4   # Step size for optimization
 MAX_ITERS = 5000       # Total training iterations
-EVAL_INTERVAL = 500    # Evaluate performance every N steps
-EVAL_ITERS = 200       # Number of batches to average loss over during evaluation
+EVAL_INTERVAL = 100    # Evaluate performance every N steps
+EVAL_ITERS = 20        # Number of batches to average loss over during evaluation (20 batches for fast CPU training)
 DEVICE = "cpu"         # Run on CPU for this local educational environment
+

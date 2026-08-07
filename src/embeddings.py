@@ -91,6 +91,38 @@ class JointEmbedding(nn.Module):
         return out
 
 
+class RotaryPositionalEmbedding(nn.Module):
+    """
+    Rotary Position Embedding (RoPE) as used in LLaMA, Mistral, and PaLM 2.
+    RoPE encodes relative position by multiplying 2D vectors by a rotation matrix.
+    """
+    def __init__(self, dim: int, max_seq_len: int = 2048, theta: float = 10000.0):
+        super().__init__()
+        self.dim = dim
+        freqs = 1.0 / (theta ** (torch.arange(0, dim, 2)[: (dim // 2)].float() / dim))
+        t = torch.arange(max_seq_len, dtype=torch.float32)
+        freqs = torch.outer(t, freqs)
+        freqs_cis = torch.polar(torch.ones_like(freqs), freqs)
+        self.register_buffer("freqs_cis", freqs_cis, persistent=False)
+
+    def forward(self, x: torch.Tensor, seq_len: int = None) -> torch.Tensor:
+        # x shape: (batch_size, seq_len, n_heads, head_dim)
+        if seq_len is None:
+            seq_len = x.shape[1]
+        freqs_cis = self.freqs_cis[:seq_len]
+        return apply_rotary_emb(x, freqs_cis)
+
+
+def apply_rotary_emb(x: torch.Tensor, freqs_cis: torch.Tensor) -> torch.Tensor:
+    """
+    Applies rotary embeddings to Query/Key tensor x.
+    """
+    x_complex = torch.view_as_complex(x.float().reshape(*x.shape[:-1], -1, 2))
+    freqs_cis = freqs_cis.view(1, x.shape[1], 1, -1)
+    x_out = torch.view_as_real(x_complex * freqs_cis).flatten(3)
+    return x_out.type_as(x)
+
+
 def plot_positional_embeddings(block_size: int = 128, embed_dim: int = 64, save_path: str = "embeddings_plot.png") -> None:
     """
     Plots the positional embedding matrix to visualize the sinusoidal patterns.
@@ -108,3 +140,4 @@ def plot_positional_embeddings(block_size: int = 128, embed_dim: int = 64, save_
     plt.savefig(save_path)
     plt.close()
     print(f"Positional embedding visualization saved to: {save_path}")
+

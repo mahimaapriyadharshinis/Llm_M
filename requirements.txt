@@ -3,3 +3,5 @@ torch>=2.0.0
 numpy>=1.22.0
 matplotlib>=3.5.0
 requests>=2.28.0
+flask>=2.0.0
+

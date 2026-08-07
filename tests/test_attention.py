@@ -27,7 +27,7 @@ class TestAttention(unittest.TestCase):
         
         # Test Multi-Head Causal Attention
         attention_module = MultiHeadAttention(embed_dim, num_heads)
-        out = attention_module(x)
+        out, cache = attention_module(x)
         
         # Output shape should match input shape
         self.assertEqual(out.shape, (batch_size, seq_len, embed_dim))
@@ -48,8 +48,8 @@ class TestAttention(unittest.TestCase):
         x2[0, 3, :] += 5.0  # Modify a token at index 3 (4th position)
         
         with torch.no_grad():
-            out1 = mha(x1)
-            out2 = mha(x2)
+            out1, _ = mha(x1)
+            out2, _ = mha(x2)
             
         # The outputs for token index 0, 1, 2 should be identical
         # Because index 3 is in the future relative to indices 0, 1, 2.
@@ -57,3 +57,4 @@ class TestAttention(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

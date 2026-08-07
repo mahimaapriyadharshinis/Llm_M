@@ -35,29 +35,24 @@ def generate_text(
     strategy: str = "greedy",
     temperature: float = 1.0,
     top_k: int = None,
-    top_p: float = None
+    top_p: float = None,
+    use_cache: bool = True
 ) -> torch.Tensor:
     """
     Generates new tokens given a starting prompt sequence (idx).
-    
-    Args:
-        model: The trained GPT architecture.
-        idx: Starting token sequence IDs of shape (1, seq_len).
-        max_new_tokens: Number of tokens to generate.
-        block_size: Max context length the model supports.
-        strategy: "greedy" or "sample".
-        temperature: Temperature scaling factor.
-        top_k: Top-K filtering count.
-        top_p: Top-P nucleus filtering ratio.
+    Supports KV Caching for fast inference.
     """
     model.eval()
+    kv_caches = None
     
-    for _ in range(max_new_tokens):
-        # Crop context sequence to the last block_size tokens
-        idx_cond = idx[:, -block_size:]
+    for i in range(max_new_tokens):
+        if use_cache and kv_caches is not None:
+            idx_cond = idx[:, -1:]
+        else:
+            idx_cond = idx[:, -block_size:]
         
         # Get predictions
-        logits, _ = model(idx_cond)
+        logits, _, kv_caches = model(idx_cond, kv_caches=kv_caches if use_cache else None)
         
         # Focus only on the logits of the last token in the sequence
         logits = logits[:, -1, :] / temperature  # (1, vocab_size)
@@ -95,3 +90,4 @@ def generate_text(
         idx = torch.cat((idx, next_token), dim=1)
         
     return idx
+

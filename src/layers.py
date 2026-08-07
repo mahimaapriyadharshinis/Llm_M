@@ -30,6 +30,44 @@ from src.attention import MultiHeadAttention
 #      during training to prevent the model from over-fitting.
 # =====================================================================
 
+class RMSNorm(nn.Module):
+    """
+    Root Mean Square Layer Normalization (RMSNorm) implemented from scratch.
+    Used in modern LLM architectures like Llama 3 & Mistral.
+    """
+    def __init__(self, dim: int, eps: float = 1e-6):
+        super().__init__()
+        self.eps = eps
+        self.weight = nn.Parameter(torch.ones(dim))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # RMS = sqrt(mean(x^2) + eps)
+        variance = x.pow(2).mean(-1, keepdim=True)
+        x_norm = x * torch.rsqrt(variance + self.eps)
+        return self.weight * x_norm
+
+
+class SwiGLUFeedForward(nn.Module):
+    """
+    SwiGLU (Swish-Gated Linear Unit) Feed-Forward Network.
+    Formula: SwiGLU(x) = (SiLU(x @ W_gate) * (x @ W_up)) @ W_down
+    Standard FFN in modern LLMs.
+    """
+    def __init__(self, embed_dim: int, dropout: float = 0.0):
+        super().__init__()
+        hidden_dim = int(2 * (4 * embed_dim) / 3)  # Standard SwiGLU dimensional scaling
+        self.w_gate = nn.Linear(embed_dim, hidden_dim, bias=False)
+        self.w_up = nn.Linear(embed_dim, hidden_dim, bias=False)
+        self.w_down = nn.Linear(hidden_dim, embed_dim, bias=False)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # SiLU(x * W_gate) * (x * W_up)
+        out = nn.functional.silu(self.w_gate(x)) * self.w_up(x)
+        out = self.w_down(out)
+        return self.dropout(out)
+
+
 class LayerNorm(nn.Module):
     """
     Custom implementation of Layer Normalization from scratch.
@@ -71,17 +109,26 @@ class FeedForward(nn.Module):
 
 class TransformerBlock(nn.Module):
     """
-    A single Decoder Transformer Block.
+    A single Decoder Transformer Block supporting standard LayerNorm/FFN or modern RMSNorm/SwiGLU.
     """
-    def __init__(self, embed_dim: int, num_heads: int, dropout: float = 0.0):
+    def __init__(self, embed_dim: int, num_heads: int, dropout: float = 0.0, use_swiglu: bool = True, use_rope: bool = False):
         super().__init__()
-        self.ln1 = LayerNorm(embed_dim)
-        self.attn = MultiHeadAttention(embed_dim, num_heads, dropout)
-        self.ln2 = LayerNorm(embed_dim)
-        self.ffwd = FeedForward(embed_dim, dropout)
+        if use_swiglu:
+            self.ln1 = RMSNorm(embed_dim)
+            self.ln2 = RMSNorm(embed_dim)
+            self.ffwd = SwiGLUFeedForward(embed_dim, dropout)
+        else:
+            self.ln1 = LayerNorm(embed_dim)
+            self.ln2 = LayerNorm(embed_dim)
+            self.ffwd = FeedForward(embed_dim, dropout)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        self.attn = MultiHeadAttention(embed_dim, num_heads, dropout, use_rope=use_rope)
+
+    def forward(self, x: torch.Tensor, kv_cache: tuple = None) -> tuple:
         # Pre-LN structure with Residual Skip Connections
-        x = x + self.attn(self.ln1(x))
+        attn_out, new_kv_cache = self.attn(self.ln1(x), kv_cache=kv_cache)
+        x = x + attn_out
         x = x + self.ffwd(self.ln2(x))
-        return x
+        return x, new_kv_cache
+
+

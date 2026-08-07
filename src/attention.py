@@ -107,15 +107,16 @@ class CausalSelfAttention(nn.Module):
 
 class MultiHeadAttention(nn.Module):
     """
-    Implements Multi-Head Causal Self-Attention from scratch.
+    Implements Multi-Head Causal Self-Attention supporting RoPE and KV Cache.
     """
-    def __init__(self, embed_dim: int, num_heads: int, dropout: float = 0.0):
+    def __init__(self, embed_dim: int, num_heads: int, dropout: float = 0.0, use_rope: bool = False):
         super().__init__()
         assert embed_dim % num_heads == 0, "Embedding dimension must be divisible by number of heads"
         
         self.embed_dim = embed_dim
         self.num_heads = num_heads
         self.head_dim = embed_dim // num_heads
+        self.use_rope = use_rope
         
         # Single linear layers that handle all heads simultaneously
         self.q_proj = nn.Linear(embed_dim, embed_dim, bias=False)
@@ -125,7 +126,11 @@ class MultiHeadAttention(nn.Module):
         self.out_proj = nn.Linear(embed_dim, embed_dim)
         self.attention = ScaleDotProductAttention(dropout)
         
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.use_rope:
+            from src.embeddings import RotaryPositionalEmbedding
+            self.rope = RotaryPositionalEmbedding(self.head_dim)
+        
+    def forward(self, x: torch.Tensor, kv_cache: tuple = None) -> tuple:
         B, T, C = x.shape
         
         # 1. Project to Q, K, V
@@ -135,12 +140,28 @@ class MultiHeadAttention(nn.Module):
         
         # 2. Reshape and Transpose to split embedding into multiple heads:
         # Shape change: (B, T, C) -> (B, T, num_heads, head_dim) -> (B, num_heads, T, head_dim)
-        q = q.view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
-        k = k.view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
-        v = v.view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
+        q = q.view(B, T, self.num_heads, self.head_dim)
+        k = k.view(B, T, self.num_heads, self.head_dim)
+        v = v.view(B, T, self.num_heads, self.head_dim)
+
+        if self.use_rope:
+            q = self.rope(q)
+            k = self.rope(k)
+
+        q = q.transpose(1, 2)
+        k = k.transpose(1, 2)
+        v = v.transpose(1, 2)
+
+        # Handle Key-Value (KV) Caching for fast generation
+        if kv_cache is not None:
+            prev_k, prev_v = kv_cache
+            k = torch.cat([prev_k, k], dim=2)
+            v = torch.cat([prev_v, v], dim=2)
+        new_kv_cache = (k, v)
         
         # 3. Create causal mask for sequence dimension
-        causal_mask = torch.tril(torch.ones(T, T, device=x.device)).view(1, 1, T, T)
+        total_T = k.shape[2]
+        causal_mask = torch.tril(torch.ones(total_T, total_T, device=x.device))[-T:, :total_T].view(1, 1, T, total_T)
         
         # 4. Compute scaled dot-product attention on all heads in parallel
         out, _ = self.attention(q, k, v, mask=causal_mask)  # (B, num_heads, T, head_dim)
@@ -150,4 +171,6 @@ class MultiHeadAttention(nn.Module):
         out = out.transpose(1, 2).contiguous().view(B, T, C)
         
         # 6. Apply final projection layer
-        return self.out_proj(out)
+        output = self.out_proj(out)
+        return output, new_kv_cache
+
