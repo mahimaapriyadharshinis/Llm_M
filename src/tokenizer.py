@@ -65,11 +65,11 @@ class CharacterTokenizer:
 
 class WordTokenizer:
     """
-    Splits text into words and punctuation tokens.
+    Splits text into words, newlines, and punctuation tokens while preserving poem formatting.
     """
     def __init__(self, text: str):
-        # Split by non-alphanumeric characters but keep them
-        tokens = re.findall(r"\w+|[^\w\s]", text, re.UNICODE)
+        # Split by words, newlines, or non-alphanumeric punctuation
+        tokens = re.findall(r"\n|\w+|[^\w\s]", text, re.UNICODE)
         self.unique_tokens = sorted(list(set(tokens)))
         self.vocab_size = len(self.unique_tokens) + 4
         
@@ -85,7 +85,7 @@ class WordTokenizer:
         self.itos = {idx: token for token, idx in self.stoi.items()}
 
     def encode(self, text: str, add_special_tokens: bool = False) -> List[int]:
-        tokens = re.findall(r"\w+|[^\w\s]", text, re.UNICODE)
+        tokens = re.findall(r"\n|\w+|[^\w\s]", text, re.UNICODE)
         ids = []
         if add_special_tokens:
             ids.append(self.stoi[self.BOS])
@@ -103,8 +103,21 @@ class WordTokenizer:
             if idx < 4:
                 continue
             decoded_tokens.append(self.itos.get(idx, ""))
-        # Simple spacing rule for sentences
-        return " ".join(decoded_tokens)
+        
+        # Cleanly assemble words, newlines, and punctuation without awkward spaces
+        text = ""
+        for i, token in enumerate(decoded_tokens):
+            if token == "\n":
+                text += "\n"
+            elif token in [",", ".", ";", ":", "!", "?", "'", "-"]:
+                text = text.rstrip(" ") + token
+            else:
+                if text.endswith("\n") or text == "":
+                    text += token
+                else:
+                    text += " " + token
+        return text
+
 
 
 class SimpleBPETokenizer:

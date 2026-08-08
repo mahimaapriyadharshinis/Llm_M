@@ -1,6 +1,7 @@
 import torch
 from src.data_loader import split_dataset
-from src.config import BLOCK_SIZE, BATCH_SIZE
+from src.config import BLOCK_SIZE, BATCH_SIZE, DEVICE
+
 
 class MiniBatchDataLoader:
     """
@@ -23,8 +24,9 @@ class MiniBatchDataLoader:
         # Generate random starting offsets
         ix = torch.randint(len(self.data) - block_size, (batch_size,))
         
-        x = torch.stack([self.data[i:i+block_size] for i in ix])
-        y = torch.stack([self.data[i+1:i+block_size+1] for i in ix])
+        x = torch.stack([self.data[i:i+block_size] for i in ix]).to(DEVICE)
+        y = torch.stack([self.data[i+1:i+block_size+1] for i in ix]).to(DEVICE)
         
         return x, y
+
 

@@ -36,11 +36,12 @@ def generate_text(
     temperature: float = 1.0,
     top_k: int = None,
     top_p: float = None,
+    repetition_penalty: float = 1.2,
     use_cache: bool = True
 ) -> torch.Tensor:
     """
     Generates new tokens given a starting prompt sequence (idx).
-    Supports KV Caching for fast inference.
+    Supports KV Caching and Repetition Penalty for natural non-repetitive text.
     """
     model.eval()
     kv_caches = None
@@ -55,7 +56,17 @@ def generate_text(
         logits, _, kv_caches = model(idx_cond, kv_caches=kv_caches if use_cache else None)
         
         # Focus only on the logits of the last token in the sequence
-        logits = logits[:, -1, :] / temperature  # (1, vocab_size)
+        logits = logits[:, -1, :]  # (1, vocab_size)
+
+        # Apply Repetition Penalty to discourage loops
+        if repetition_penalty > 1.0:
+            for token_id in set(idx[0].tolist()):
+                if logits[0, token_id] < 0:
+                    logits[0, token_id] *= repetition_penalty
+                else:
+                    logits[0, token_id] /= repetition_penalty
+
+        logits = logits / temperature
         
         if strategy == "greedy":
             # Pick token with maximum score
@@ -90,4 +101,5 @@ def generate_text(
         idx = torch.cat((idx, next_token), dim=1)
         
     return idx
+
 

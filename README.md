@@ -1,32 +1,111 @@
-# Large Language Model (LLM) from Scratch in PyTorch
+# Decoder-Only Large Language Model (LLM) from Scratch
 
-An educational project that implements a Decoder-Only Generative Pre-trained Transformer (GPT-style) language model completely from scratch using Python and PyTorch. This repository contains the complete implementation, explanations, derivations, and documentation.
+An end-to-end educational and production-level Generative Pre-trained Transformer (GPT-style) Language Model implemented completely from scratch using **Python** and **PyTorch**. 
 
-## Project Structure
+This project demonstrates the complete engineering pipeline of modern Large Language Models: tokenization strategies, scaled self-attention, SOTA Transformer layer architectures (LLaMA 3 standards), autoregressive decoding, and a web dashboard interface.
+
+---
+
+## 1. Executive Summary & Architecture Overview
+
+The core model is a **Decoder-Only Transformer** built without high-level NLP abstractions. It processes input token IDs, injects positional information, passes activations through stacked Transformer blocks, and predicts the next token's probability distribution over the vocabulary.
+
+### Computational Pipeline Diagram
+
+```text
+Input Token IDs: [B, T]
+      │
+      ▼
+[ Token Embeddings Lookup ] + [ Positional Encoding (RoPE / Sinusoidal) ]
+      │
+      ├─────────────────────────────────────────┐
+      ▼                                         │ (Residual Skip Connection)
+[ RMSNorm / LayerNorm ]                         │
+      │                                         │
+      ▼                                         │
+[ Causal Multi-Head Attention (KV Cache) ]      │
+      │                                         │
+      ▼                                         │
+   ( Add ) <────────────────────────────────────┘
+      │
+      ├─────────────────────────────────────────┐
+      ▼                                         │ (Residual Skip Connection)
+[ RMSNorm / LayerNorm ]                         │
+      │                                         │
+      ▼                                         │
+[ Position-wise SwiGLU / GELU FeedForward ]     │
+      │                                         │
+      ▼                                         │
+   ( Add ) <────────────────────────────────────┘
+      │
+      ▼
+ ( Repeated across N Stacked Blocks )
+      │
+      ▼
+[ Final RMSNorm / LayerNorm ]
+      │
+      ▼
+[ Language Model Projection Head ] ──> Output Logits: [B, T, Vocab_Size]
+```
+
+---
+
+## 2. Advanced SOTA Architectural Features
+
+This codebase incorporates modern architectural advancements used in state-of-the-art models like **LLaMA 3**, **Mistral**, and **PaLM 2**:
+
+1. **Rotary Position Embeddings (RoPE)** ([src/embeddings.py](file:///c:/Python%20projects/llmmodel/src/embeddings.py)):
+   * Rotates Query ($Q$) and Key ($K$) vectors in 2D plane projections using complex exponentiation based on absolute positions.
+   * Preserves relative distance properties ($\mathbf{q}_m^T \mathbf{k}_n$ depends purely on relative distance $m-n$), enabling superior context extrapolation.
+
+2. **RMSNorm (Root Mean Square Normalization)** ([src/layers.py](file:///c:/Python%20projects/llmmodel/src/layers.py)):
+   * Replaces standard LayerNorm by scaling activation channels without computing the mean:
+     $$\text{RMSNorm}(x) = \frac{x}{\sqrt{\frac{1}{d} \sum_{i=1}^d x_i^2 + \epsilon}} \odot \gamma$$
+   * Reduces memory bandwidth overhead and accelerates training throughput.
+
+3. **SwiGLU Activation Function** ([src/layers.py](file:///c:/Python%20projects/llmmodel/src/layers.py)):
+   * Replaces GELU in FeedForward networks with a Gated Linear Unit using SiLU activations:
+     $$\text{SwiGLU}(x) = \Big(\text{SiLU}(x W_{\text{gate}}) \otimes (x W_{\text{up}})\Big) W_{\text{down}}$$
+   * Improves representation quality and optimization stability.
+
+4. **KV Caching (Key-Value Cache)** ([src/attention.py](file:///c:/Python%20projects/llmmodel/src/attention.py) & [src/generate.py](file:///c:/Python%20projects/llmmodel/src/generate.py)):
+   * Stores previous Key ($K$) and Value ($V$) activations during autoregressive generation.
+   * Reduces token generation time complexity from $\mathcal{O}(N^2)$ to $\mathcal{O}(N)$ per token.
+
+5. **Repetition Penalty Mechanism** ([src/generate.py](file:///c:/Python%20projects/llmmodel/src/generate.py)):
+   * Dynamically penalizes logit scores of tokens generated in recent context history to eliminate phrase loops.
+
+---
+
+## 3. Project Directory Structure
 
 ```text
 llmmodel/
 │
-├── .gitignore
-├── requirements.txt
-├── README.md              # Project report & architectural guide
+├── README.md                 # Complete technical documentation & internship report
+├── requirements.txt          # Core dependencies (PyTorch, Flask, Tiktoken, Matplotlib)
+├── model_checkpoint.pt       # Saved trained model parameters & metadata
+├── metrics_plot.png          # Generated loss & perplexity validation curves
 │
-├── data/                  # Text datasets
-│   └── input.txt          # Tiny Shakespeare dataset
+├── data/                     # Text dataset directory
+│   └── input.txt             # Tiny Shakespeare corpus
 │
-├── src/                   # Core implementation
-│   ├── config.py          # Model configurations & hyperparameter definitions
-│   ├── data_loader.py     # Dataset downloader and train/val splitter
-│   ├── data_loader_batch.py # Random mini-batch generator
-│   ├── tokenizer.py       # Custom tokenizers (Char, Word, BPE) from scratch
-│   ├── embeddings.py      # Token & Sinusoidal positional embeddings
-│   ├── attention.py       # Scaled Dot-Product, Causal, and Multi-Head Attention
-│   ├── layers.py          # LayerNorm, FeedForward, and TransformerBlock
-│   ├── model.py           # Stacked Decoder GPT Model Architecture
-│   ├── train.py           # Training loop and metric plotting
-│   └── generate.py        # Text generation decoding strategies
+├── src/                      # Source code implementation
+│   ├── config.py             # Hyperparameters, paths & CUDA device settings
+│   ├── data_loader.py        # Dataset loading & train/val splitters
+│   ├── data_loader_batch.py  # Mini-batch random generator with GPU placement
+│   ├── tokenizer.py          # Character, Word, and BPE Tokenizer modules
+│   ├── embeddings.py         # Token, Sinusoidal & RoPE positional embeddings
+│   ├── attention.py          # Scaled Dot-Product, Causal & Multi-Head Attention
+│   ├── layers.py             # LayerNorm, RMSNorm, GELU, SwiGLU & TransformerBlock
+│   ├── model.py              # Main Decoder-Only GPT Model architecture
+│   ├── train.py              # Training loop, Cosine LR scheduler & evaluation
+│   └── generate.py           # Decoding strategies (Greedy, Top-K, Top-P, Repetition Penalty)
 │
-└── tests/                 # Architectural shape and logic unit tests
+├── webui/                    # Interactive web dashboard
+│   └── app.py                # Flask Web UI server & interactive playground
+│
+└── tests/                    # Unit testing suite
     ├── test_tokenizer.py
     ├── test_embeddings.py
     ├── test_attention.py
@@ -35,128 +114,48 @@ llmmodel/
 
 ---
 
-## Architecture Diagram
+## 4. Getting Started & Execution Commands
 
-Below is the computational pipeline of our decoder-only LLM:
+### Environment Setup
+1. Activate virtual environment:
+   ```powershell
+   .\venv\Scripts\Activate.ps1
+   ```
+2. Install dependencies:
+   ```powershell
+   pip install -r requirements.txt
+   ```
 
-```text
-Input Token IDs: [B, T]
-      │
-      ▼
-[ Token Embeddings Lookup ] + [ Sinusoidal Positional Embeddings ]
-      │
-      ├───────────────────────────────┐
-      ▼                               │ (Residual Connection)
-[ Layer Normalization ]               │
-      │                               │
-      ▼                               │
-[ Multi-Head Causal Attention ]       │
-      │                               │
-      ▼                               │
-   ( Add ) <──────────────────────────┘
-      │
-      ├───────────────────────────────┐
-      ▼                               │ (Residual Connection)
-[ Layer Normalization ]               │
-      │                               │
-      ▼                               │
-[ Position-wise FeedForward (GELU) ]  │
-      │                               │
-      ▼                               │
-   ( Add ) <──────────────────────────┘
-      │
-      ▼
- ( Repeated for N stacked blocks )
-      │
-      ▼
-[ Final Layer Normalization ]
-      │
-      ▼
-[ Language Model Projection Head ] -> Outputs Logits: [B, T, Vocab_Size]
-```
-
----
-
-## Mathematical Formulations
-
-### 1. Positional Embeddings (Sinusoidal)
-To encode token sequence indexes, we inject stationary geometric coordinate vectors:
-$$PE(pos, 2i) = \sin\left(\frac{pos}{10000^{\frac{2i}{d_{model}}}}\right)$$
-$$PE(pos, 2i+1) = \cos\left(\frac{pos}{10000^{\frac{2i}{d_{model}}}}\right)$$
-
-### 2. Multi-Head Self-Attention
-For inputs projected into Query ($Q$), Key ($K$), and Value ($V$) representations, attention maps context relevance:
-$$\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{Q K^T}{\sqrt{d_k}} + M\right) V$$
-Where $M$ is the causal attention mask:
-$$M_{ij} = \begin{cases} 0 & \text{if } i \ge j \\ -\infty & \text{if } i < j \end{cases}$$
-
-### 3. Layer Normalization
-Standardizes activation vectors across hidden dimension channels:
-$$\text{LN}(x) = \frac{x - \mu}{\sqrt{\sigma^2 + \epsilon}} \odot \gamma + \beta$$
-
----
-
-## Technical Implementations
-
-### Custom BPE Tokenizer
-Located in [tokenizer.py](file:///c:/Python%20projects/llmmodel/src/tokenizer.py), BPE starts with character-level splits and iteratively merges the most frequent pairs of vocabulary subunits to build optimal subwords.
-
-### Causal Masking
-Located in [attention.py](file:///c:/Python%20projects/llmmodel/src/attention.py), causal masking sets upper-triangular dot-product scores to $-\infty$ prior to Softmax, preventing future tokens from leaking information backwards.
-
-### Decoding Strategies
-Located in [generate.py](file:///c:/Python%20projects/llmmodel/src/generate.py), we implemented:
-*   **Greedy Decoding**: Pick the highest-probability token.
-*   **Temperature Sampling**: Scaling logits dynamically ($logits / T$) to control randomness.
-*   **Top-K and Top-P (Nucleus) Filtering**: Truncating the long tail of low-probability options.
-
----
-
-## Getting Started
-
-### 1. Install Dependencies
-Ensure you have activated your environment:
+### Run Unit Tests
+Validate shape correctness, causal masking, and layer dimensions across all 14 tests:
 ```powershell
-pip install -r requirements.txt
-```
-
-### 2. Run Unit Tests
-Validate shape correctness and causal masking properties:
-```powershell
-$env:PYTHONPATH="."
 python -m unittest discover -s tests
 ```
 
-### 3. Train Model
-Train a mini-GPT model on Tiny Shakespeare and generate sample text:
+### Train the LLM Model
+Train the Transformer model with CUDA GPU acceleration:
 ```powershell
-python src/train.py
+python src/train.py --tokenizer tiktoken --iters 2000 --eval_interval 200
+```
+
+### Launch Interactive Web UI
+Start the web dashboard at `http://127.0.0.1:5000`:
+```powershell
+python webui/app.py
 ```
 
 ---
 
-### Modern SOTA Upgrades (Placement Features)
-* **Rotary Position Embeddings (RoPE)**: Implemented in [embeddings.py](file:///c:/Python%20projects/llmmodel/src/embeddings.py), RoPE encodes relative positions using complex multiplication / 2D rotations, enabling superior context extrapolation as seen in LLaMA 3.
-* **RMSNorm (Root Mean Square Normalization)**: Implemented in [layers.py](file:///c:/Python%20projects/llmmodel/src/layers.py), RMSNorm replaces standard LayerNorm for faster activation scaling without mean computation.
-* **SwiGLU Activation**: Implemented in [layers.py](file:///c:/Python%20projects/llmmodel/src/layers.py), SwiGLU provides gated non-linear transformations for better representations.
-* **KV Caching**: Implemented in [attention.py](file:///c:/Python%20projects/llmmodel/src/attention.py) and [generate.py](file:///c:/Python%20projects/llmmodel/src/generate.py), caching previous Key and Value states speeds up autoregressive inference from $\mathcal{O}(N^2)$ to $\mathcal{O}(N)$ per token.
-
----
-
-## Placement Questions & Answers
+## 5. Technical Interview Questions & Answers
 
 **Q1: Why do we divide by $\sqrt{d_k}$ in Scaled Dot-Product Attention?**
-* *Answer*: As the embedding size $d_k$ increases, the magnitude of the dot products grows. Large dot products push the softmax function into regions with extremely small gradients (vanishing gradients). Dividing by $\sqrt{d_k}$ scales variance back to 1, stabilizing training.
+* **Answer**: As vector dimension $d_k$ grows, dot product magnitudes scale up. Large dot products push Softmax activations into flat regions with tiny gradients (vanishing gradients). Dividing by $\sqrt{d_k}$ scales variance back to 1, maintaining gradient flow.
 
 **Q2: What is the difference between Pre-LN and Post-LN?**
-* *Answer*: Post-LN applies LayerNorm *after* the residual addition ($x + \text{Sublayer}(x)$), which can lead to unstable gradient propagation in very deep networks. Pre-LN (used in GPT-2/3 and our implementation) applies LayerNorm *before* entering the sublayer ($x + \text{Sublayer}(\text{LN}(x))$), allowing gradients to flow unimpeded through the residual connection.
+* **Answer**: Post-LN applies normalization *after* residual addition ($x + \text{Sublayer}(x)$), causing unstable gradient propagation in deep networks. Pre-LN applies normalization *before* entering sublayers ($x + \text{Sublayer}(\text{LN}(x))$), allowing uninhibited gradient flow down residual paths.
 
-**Q3: How does Byte Pair Encoding (BPE) handle Out-Of-Vocabulary (OOV) tokens?**
-* *Answer*: Since BPE builds its vocabulary starting from single characters, any unseen word can be split down to its component characters (or base subwords), preventing OOV failures.
+**Q3: How does Rotary Position Embedding (RoPE) extrapolate context?**
+* **Answer**: RoPE rotates Query ($Q$) and Key ($K$) vectors in 2D plane pairs using complex numbers based on position indexes. Because inner products $\mathbf{q}_m^T \mathbf{k}_n$ depend strictly on relative distance $m-n$, the model generalizes to sequence lengths beyond its training window.
 
-**Q4: Why prefer Rotary Position Embeddings (RoPE) over Sinusoidal Positional Embeddings?**
-* *Answer*: Sinusoidal embeddings add static position vectors directly to token embeddings. RoPE rotates Query and Key representations in complex vector space based on token positions. This naturally preserves relative distance properties ($\mathbf{q}_m^T \mathbf{k}_n$ depends only on $m - n$), allowing the model to extrapolate beyond the context lengths trained on.
-
-**Q5: How does KV Caching reduce computational complexity during generation?**
-* *Answer*: In standard autoregressive generation, generating the $N$-th token requires recomputing Attention keys and values for all $N-1$ previous tokens ($\mathcal{O}(N^2)$). KV Caching stores key and value activations in memory, requiring computation only for the newly generated single token ($\mathcal{O}(N)$ complexity per token).
-
+**Q4: How does KV Caching reduce computational complexity?**
+* **Answer**: Standard generation recomputes Key/Value states for all preceding $N-1$ tokens at every new step ($\mathcal{O}(N^2)$). KV Caching stores previous $K$ and $V$ activations in memory, requiring compute for only the newly appended token ($\mathcal{O}(N)$).

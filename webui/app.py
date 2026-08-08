@@ -192,31 +192,40 @@ def load_model():
 
     checkpoint_path = "model_checkpoint.pt"
     tokenizer_path = "bpe_tokenizer.pkl"
-
-    if os.path.exists(tokenizer_path):
-        import pickle
-        with open(tokenizer_path, "rb") as tf:
-            tokenizer = pickle.load(tf)
-    else:
-        tokenizer = CharacterTokenizer(text)
-
-    vocab_size = tokenizer.vocab_size
-    embed_dim = 256
-    num_heads = 8
-    num_blocks = 4
-    use_rope = True
+    tokenizer_type = "char"
 
     if os.path.exists(checkpoint_path):
         checkpoint = torch.load(checkpoint_path, map_location=DEVICE)
         if isinstance(checkpoint, dict) and 'model_state_dict' in checkpoint:
-            vocab_size = checkpoint.get('vocab_size', vocab_size)
-            embed_dim = checkpoint.get('embed_dim', embed_dim)
-            block_size = checkpoint.get('block_size', block_size)
-            num_heads = checkpoint.get('num_heads', num_heads)
-            num_blocks = checkpoint.get('num_blocks', num_blocks)
+            vocab_size = checkpoint.get('vocab_size', 69)
+            embed_dim = checkpoint.get('embed_dim', 128)
+            block_size = checkpoint.get('block_size', 64)
+            num_heads = checkpoint.get('num_heads', 4)
+            num_blocks = checkpoint.get('num_blocks', 3)
+            tokenizer_type = checkpoint.get('tokenizer_type', 'char')
             state_dict = checkpoint['model_state_dict']
         else:
             state_dict = checkpoint
+            vocab_size = 69
+            embed_dim = 128
+            block_size = 64
+            num_heads = 4
+            num_blocks = 3
+
+        if tokenizer_type == "tiktoken":
+            import tiktoken
+            tokenizer = tiktoken.get_encoding("gpt2")
+        elif tokenizer_type == "bpe" and os.path.exists(tokenizer_path):
+            import pickle
+            with open(tokenizer_path, "rb") as tf:
+                tokenizer = pickle.load(tf)
+        elif tokenizer_type == "word":
+            from src.tokenizer import WordTokenizer
+            tokenizer = WordTokenizer(text)
+        else:
+            tokenizer = CharacterTokenizer(text)
+
+
 
         model = GPT(
             vocab_size=vocab_size,
@@ -225,14 +234,16 @@ def load_model():
             num_heads=num_heads,
             num_blocks=num_blocks,
             use_swiglu=True,
-            use_rope=use_rope
+            use_rope=True
         )
         model.load_state_dict(state_dict)
     else:
-        model = GPT(vocab_size=vocab_size, embed_dim=128, block_size=64, num_heads=4, num_blocks=3)
+        tokenizer = CharacterTokenizer(text)
+        model = GPT(vocab_size=tokenizer.vocab_size, embed_dim=128, block_size=64, num_heads=4, num_blocks=3)
 
     model.to(DEVICE)
     model.eval()
+
 
 @app.route('/')
 def home():
@@ -241,28 +252,26 @@ def home():
 @app.route('/generate', methods=['POST'])
 def generate():
     data = request.json
-    raw_prompt = data.get('prompt', 'ROMEO:').strip()
+    prompt = data.get('prompt', 'ROMEO:').strip()
     
-    # Capitalize and format prompt if short modern phrase
-    if len(raw_prompt) > 0 and not raw_prompt.endswith(':'):
-        prompt = raw_prompt + ":\n"
-    else:
-        prompt = raw_prompt + "\n"
-        
     prompt_ids = torch.tensor([tokenizer.encode(prompt)], dtype=torch.long, device=DEVICE)
     
     completed_ids = generate_text(
         model=model,
         idx=prompt_ids,
-        max_new_tokens=150,
+        max_new_tokens=100,
         block_size=block_size,
         strategy="sample",
-        temperature=0.7,
-        top_k=20,
-        top_p=0.9
+        temperature=0.8,
+        top_k=40,
+        top_p=0.9,
+        repetition_penalty=1.2
     )
+
+
     completion_text = tokenizer.decode(completed_ids[0].tolist())
     return jsonify({'completion': completion_text})
+
 
 
 if __name__ == '__main__':
