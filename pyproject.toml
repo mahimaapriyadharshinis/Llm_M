@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llmmodel"
+version = "0.1.0"
+description = "Decoder-only GPT-style LLM implemented from scratch in PyTorch (RoPE, SwiGLU, RMSNorm, KV cache)."
+requires-python = ">=3.9"
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+dev = ["ruff>=0.6"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Real-bug and hygiene signal only (unused imports/vars, undefined names, import
+# order) -- deliberately not the full stylistic rule set, so CI stays a useful
+# gate instead of pedantic noise on code that was never auto-formatted.
+select = ["F", "I"]

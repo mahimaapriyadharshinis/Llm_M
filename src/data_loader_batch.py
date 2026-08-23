@@ -1,6 +1,7 @@
 import torch
+
+from src.config import BATCH_SIZE, BLOCK_SIZE, DEVICE
 from src.data_loader import split_dataset
-from src.config import BLOCK_SIZE, BATCH_SIZE, DEVICE
 
 
 class MiniBatchDataLoader:

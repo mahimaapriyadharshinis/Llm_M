@@ -1,17 +1,26 @@
 import sys
-import os
-import torch
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
-                             QHBoxLayout, QLabel, QTextEdit, QLineEdit, 
-                             QPushButton, QGraphicsDropShadowEffect)
-from PyQt5.QtCore import Qt, QSize
-from PyQt5.QtGui import QFont, QColor, QPalette, QLinearGradient, QBrush
 
-from src.tokenizer import CharacterTokenizer
-from src.model import GPT
-from src.generate import generate_text
-from src.checkpoint import load_trained_model, DEFAULT_CHECKPOINT_PATH
+import torch
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import (
+    QApplication,
+    QGraphicsDropShadowEffect,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from src.checkpoint import DEFAULT_CHECKPOINT_PATH, load_trained_model
 from src.config import DEVICE
+from src.generate import generate_text
+from src.model import GPT
+from src.tokenizer import CharacterTokenizer
 
 # A high-end dark, glowing premium UI style inspired by the user's reference image.
 CSS_STYLE = """

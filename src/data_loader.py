@@ -1,7 +1,10 @@
 import os
+from typing import Dict, Tuple
+
 import requests
-from typing import Tuple, Dict
+
 from src.config import DATASET_PATH, DATASET_URL
+
 
 def download_dataset() -> None:
     """

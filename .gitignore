@@ -16,6 +16,9 @@ venv.bak/
 .vscode/
 .idea/
 
+# Editable install build artifact (from pip install -e .)
+*.egg-info/
+
 # Data
 data/
 
@@ -23,3 +26,8 @@ data/
 model_checkpoint.pt
 bpe_tokenizer.pkl
 metrics_plot.png
+
+# Ablation run byproducts (results.json/results.md/*.png are kept -- those are the
+# actual reported evidence; these are just the raw log and intermediate tokenizer)
+experiments/ablation_run.log
+experiments/artifacts/

@@ -1,5 +1,6 @@
 import os
 import pickle
+
 import torch
 
 from src.config import DEVICE

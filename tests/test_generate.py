@@ -1,7 +1,9 @@
 import unittest
+
 import torch
-from src.model import GPT
+
 from src.generate import generate_text
+from src.model import GPT
 
 
 class TestGenerate(unittest.TestCase):

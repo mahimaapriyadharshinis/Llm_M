@@ -2,10 +2,11 @@ import os
 import shutil
 import tempfile
 import unittest
+
 import torch
 
-from src.model import GPT
 from src.checkpoint import load_trained_model
+from src.model import GPT
 from src.tokenizer import CharacterTokenizer
 
 

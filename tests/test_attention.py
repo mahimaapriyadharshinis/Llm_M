@@ -1,6 +1,9 @@
 import unittest
+
 import torch
+
 from src.attention import MultiHeadAttention
+
 
 class TestAttention(unittest.TestCase):
     def test_multi_head_attention_shapes(self):

@@ -1,5 +1,7 @@
 import unittest
-from src.tokenizer import CharacterTokenizer, WordTokenizer, SimpleBPETokenizer, pad_and_mask_sequences
+
+from src.tokenizer import CharacterTokenizer, SimpleBPETokenizer, WordTokenizer, pad_and_mask_sequences
+
 
 class TestTokenizers(unittest.TestCase):
     def setUp(self):
@@ -18,9 +20,11 @@ class TestTokenizers(unittest.TestCase):
         tokenizer = WordTokenizer(self.sample_text)
         encoded = tokenizer.encode(self.sample_text)
         decoded = tokenizer.decode(encoded)
-        # Words split by punctuation should contain the words
+        # Words split by punctuation should round-trip through decode too, not just stoi
         self.assertIn("hello", tokenizer.stoi)
         self.assertIn("python", tokenizer.stoi)
+        self.assertIn("hello", decoded)
+        self.assertIn("python", decoded)
 
     def test_bpe_tokenizer(self):
         tokenizer = SimpleBPETokenizer(self.sample_text, target_vocab_size=50)

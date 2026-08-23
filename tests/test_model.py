@@ -1,7 +1,10 @@
 import unittest
+
 import torch
-from src.layers import LayerNorm, RMSNorm, FeedForward, SwiGLUFeedForward, TransformerBlock
+
+from src.layers import FeedForward, LayerNorm, RMSNorm, SwiGLUFeedForward, TransformerBlock
 from src.model import GPT
+
 
 class TestGPTArchitecture(unittest.TestCase):
     def test_layer_norm(self):

@@ -1,10 +1,11 @@
 import math
+
+import matplotlib
 import torch
 import torch.nn as nn
-import matplotlib
+
 matplotlib.use('Agg') # Headless backend for environments without GUI
 import matplotlib.pyplot as plt
-import numpy as np
 
 # =====================================================================
 # THEORY OF EMBEDDINGS (FOR BEGINNERS)

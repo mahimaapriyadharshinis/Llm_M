@@ -1,0 +1,12 @@
+.git
+.github
+venv
+**/__pycache__
+*.pyc
+tests
+experiments
+model_checkpoint.pt
+bpe_tokenizer.pkl
+metrics_plot.png
+*.zip
+INTERNSHIP_REPORT.md

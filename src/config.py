@@ -17,6 +17,7 @@ MAX_ITERS = 5000       # Total training iterations
 EVAL_INTERVAL = 200    # Evaluate performance every N steps
 EVAL_ITERS = 5         # Low evaluation iterations for ultra-fast CPU progress
 import torch
+
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 

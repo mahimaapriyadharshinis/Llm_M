@@ -1,7 +1,8 @@
 import torch
 import torch.nn as nn
+
 from src.embeddings import JointEmbedding
-from src.layers import TransformerBlock, LayerNorm, RMSNorm
+from src.layers import LayerNorm, RMSNorm, TransformerBlock
 
 # =====================================================================
 # THEORY OF THE GPT MODEL (FOR BEGINNERS)

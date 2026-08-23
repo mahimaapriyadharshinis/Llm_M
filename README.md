@@ -128,9 +128,9 @@ llmmodel/
    ```powershell
    .\venv\Scripts\Activate.ps1
    ```
-2. Install dependencies:
+2. Install the project (installs dependencies and puts `src` on the path as an editable package, so `python src/train.py`, `python src/chat.py`, etc. work from anywhere without manual `sys.path` hacks):
    ```powershell
-   pip install -r requirements.txt
+   pip install -e .
    ```
 
 ### Run Unit Tests
@@ -138,6 +138,13 @@ Validate shape correctness, causal masking, layer dimensions, decoding, and chec
 ```powershell
 python -m unittest discover -s tests
 ```
+
+### Lint
+```powershell
+pip install -e ".[dev]"
+python -m ruff check .
+```
+Both the test suite and lint run in CI on every push/PR (see the badge above).
 
 ### Train the LLM Model
 Train the Transformer model (defaults to the from-scratch BPE tokenizer; pass `--tokenizer tiktoken` for the GPT-2 vocab instead):
@@ -157,6 +164,13 @@ Start the web dashboard at `http://127.0.0.1:5000`:
 python webui/app.py
 ```
 
+### Run via Docker
+The image bundles the code and dependencies for the Flask web UI (not the PyQt5 desktop GUI, which needs a local display). Trained artifacts aren't baked into the image, so mount them in:
+```powershell
+docker build -t llmmodel .
+docker run -p 5000:5000 -v "${PWD}/model_checkpoint.pt:/app/model_checkpoint.pt" -v "${PWD}/bpe_tokenizer.pkl:/app/bpe_tokenizer.pkl" llmmodel
+```
+
 ---
 
 ## 5. Technical Interview Questions & Answers
@@ -172,3 +186,33 @@ python webui/app.py
 
 **Q4: How does KV Caching reduce computational complexity?**
 * **Answer**: Standard generation recomputes Key/Value states for all preceding $N-1$ tokens at every new step ($\mathcal{O}(N^2)$). KV Caching stores previous $K$ and $V$ activations in memory, requiring compute for only the newly appended token ($\mathcal{O}(N)$).
+
+---
+
+## 6. Ablation Studies
+
+The claims in Section 2 (RoPE, SwiGLU/RMSNorm are architectural improvements) are backed by actual runs on this dataset, not just cited from papers. `experiments/run_ablations.py` trains 5 otherwise-identical small models (embed_dim=96, 4 heads, 3 blocks, block_size=64, 1200 iterations each -- deliberately scaled down from the full training config so all runs finish in minutes on CPU) and isolates one architectural choice per run:
+
+| Run | Description | Vocab | Params | Final Val Loss | Best Val PPL | Time (s) |
+|---|---|---:|---:|---:|---:|---:|
+| `baseline_rope_swiglu_char` | RoPE + SwiGLU/RMSNorm, char tokenizer (matches train.py's default architecture) | 69 | 339,360 | 2.0433 | 7.61 | 108.4 |
+| `sinusoidal_instead_of_rope` | Sinusoidal positional embeddings instead of RoPE (everything else identical to baseline) | 69 | 339,360 | 2.8431 | 17.17 | 110.3 |
+| `gelu_layernorm_instead_of_swiglu` | GELU FeedForward + LayerNorm instead of SwiGLU + RMSNorm (everything else identical to baseline) | 69 | 341,472 | 2.1517 | 8.37 | 126.0 |
+| `word_tokenizer` | Same architecture as baseline, but word-level tokenizer (~13k vocab vs ~69 for char) | 13,336 | 1,612,992 | 4.9541 | 119.68 | 256.2 |
+| `bpe_tokenizer` | Same architecture as baseline, but the from-scratch BPE tokenizer (~1k vocab) | 1,000 | 428,736 | 5.0920 | 162.71 | 8,361.6 |
+
+![Ablation comparison](experiments/ablation_comparison.png)
+
+**Findings:**
+- **RoPE vs sinusoidal positions**: RoPE reaches val loss 2.04 vs sinusoidal's 2.84 (perplexity 7.6 vs 17.2) at the same iteration count -- a large, consistent gap in favor of RoPE on this task, not just a theoretical claim.
+- **SwiGLU+RMSNorm vs GELU+LayerNorm**: SwiGLU/RMSNorm reaches 2.04 vs 2.15 -- a smaller but consistent improvement, matching what the LLaMA/Mistral papers report directionally.
+- **Tokenizer comparison caveat**: the word/BPE runs show *much* higher loss than char, but this is not an apples-to-apples comparison -- cross-entropy loss depends on the number of output classes (69 for char vs 1,000-13,336 for BPE/word), so a word-level model starts from a much harder classification problem and needs far more iterations/data to catch up. These runs demonstrate *that* effect concretely rather than showing one tokenizer is unconditionally better.
+- **Unplanned finding**: the from-scratch `SimpleBPETokenizer` (`src/tokenizer.py`) took **~2.3 hours** just to *train* the tokenizer itself (before any model training), while every other run finished in under 5 minutes total. Its merge-learning loop rescans the entire corpus on every single merge (O(num_merges × corpus_size)), which doesn't scale -- a real, measured limitation of the from-scratch implementation, not a hypothetical one. Production BPE implementations (e.g. `tiktoken`, HuggingFace `tokenizers`) avoid this with incremental pair-frequency tracking.
+
+Raw per-run metrics: `experiments/results.json`. To reproduce: `python experiments/run_ablations.py`.
+
+### Attention Visualization
+`experiments/visualize_attention.py` loads the trained checkpoint, runs a sample prompt through it, and plots per-layer/per-head attention weight heatmaps via forward hooks (without modifying the model's return signature). Useful for sanity-checking that causal masking is actually causal (strictly lower-triangular) and for seeing *what* individual heads attend to -- e.g. some heads act as "attention sinks" fixating on the first token, others track local context along the diagonal:
+```powershell
+python experiments/visualize_attention.py "ROMEO:\nWhat light through yonder window breaks?"
+```

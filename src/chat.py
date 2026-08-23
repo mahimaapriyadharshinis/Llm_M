@@ -1,10 +1,8 @@
-import os
-import sys
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import torch
+
 from src.checkpoint import load_trained_model
-from src.generate import generate_text
 from src.config import DATASET_PATH, DEVICE
+from src.generate import generate_text
 
 
 def chat_interface():

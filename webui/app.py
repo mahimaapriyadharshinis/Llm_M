@@ -1,14 +1,11 @@
-import os
-import sys
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import torch
-from flask import Flask, render_template_string, request, jsonify
+from flask import Flask, jsonify, render_template_string, request
 
-from src.tokenizer import CharacterTokenizer
-from src.model import GPT
+from src.checkpoint import DEFAULT_CHECKPOINT_PATH, load_trained_model
+from src.config import DATASET_PATH, DEVICE
 from src.generate import generate_text
-from src.checkpoint import load_trained_model, DEFAULT_CHECKPOINT_PATH
-from src.config import DEVICE, DATASET_PATH
+from src.model import GPT
+from src.tokenizer import CharacterTokenizer
 
 app = Flask(__name__)
 

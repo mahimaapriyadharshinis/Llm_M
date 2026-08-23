@@ -1,5 +1,5 @@
 import re
-from typing import List, Dict, Union
+from typing import List
 
 # =====================================================================
 # THEORY OF TOKENIZATION (FOR BEGINNERS)

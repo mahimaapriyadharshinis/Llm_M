@@ -1,6 +1,9 @@
 import unittest
+
 import torch
-from src.embeddings import TokenEmbedding, PositionalEmbedding, JointEmbedding
+
+from src.embeddings import JointEmbedding, PositionalEmbedding, TokenEmbedding
+
 
 class TestEmbeddings(unittest.TestCase):
     def test_embedding_shapes(self):

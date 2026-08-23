@@ -1,21 +1,32 @@
-import os
-import sys
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-import math
 import argparse
+import math
+import os
 import pickle
-import torch
-import numpy as np
+import time
+
 import matplotlib
+import numpy as np
+import torch
+
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-from src.config import *
-from src.data_loader import split_dataset
-from src.tokenizer import CharacterTokenizer, SimpleBPETokenizer
-from src.data_loader_batch import MiniBatchDataLoader
-from src.model import GPT
-from src.generate import generate_text
 
+from src.config import (
+    BATCH_SIZE,
+    BLOCK_SIZE,
+    DATASET_PATH,
+    DEVICE,
+    DROPOUT,
+    EMBED_DIM,
+    EVAL_ITERS,
+    LEARNING_RATE,
+    NUM_BLOCKS,
+    NUM_HEADS,
+)
+from src.data_loader_batch import MiniBatchDataLoader
+from src.generate import generate_text
+from src.model import GPT
+from src.tokenizer import CharacterTokenizer, SimpleBPETokenizer
 
 # =====================================================================
 # COSINE ANNEALING LEARNING RATE DECAY WITH WARMUP (FROM SCRATCH)
@@ -89,30 +100,51 @@ def plot_metrics(train_losses: list, val_losses: list, eval_steps: list, save_pa
     print(f"Metrics plot successfully saved to: {save_path}")
 
 
-def train_model(tokenizer_type: str = "bpe", max_iters: int = 1500, eval_interval: int = 150) -> None:
+def train_model(
+    tokenizer_type: str = "bpe",
+    max_iters: int = 1500,
+    eval_interval: int = 150,
+    embed_dim: int = None,
+    num_heads: int = None,
+    num_blocks: int = None,
+    block_size: int = None,
+    batch_size: int = None,
+    use_swiglu: bool = True,
+    use_rope: bool = True,
+    checkpoint_path: str = "model_checkpoint.pt",
+    tokenizer_path: str = "bpe_tokenizer.pkl",
+    metrics_plot_path: str = "metrics_plot.png",
+    save_checkpoint: bool = True,
+    save_plot: bool = True,
+    verbose: bool = True,
+) -> dict:
     """
-    Main training execution function.
+    Main training execution function. Architecture args default to src/config.py
+    values when not given. Returns a dict of final metrics so callers (e.g. an
+    ablation script) can compare runs programmatically instead of scraping stdout.
     """
     # 1. Set up data tools & custom tokenizer
     with open(DATASET_PATH, "r", encoding="utf-8") as f:
         full_text = f.read()
-    
-    tokenizer_path = "bpe_tokenizer.pkl"
+
     if tokenizer_type == "tiktoken":
         import tiktoken
         tokenizer = tiktoken.get_encoding("gpt2")
         vocab_size = tokenizer.n_vocab
     elif tokenizer_type == "bpe":
         if os.path.exists(tokenizer_path):
-            print("Loading pre-trained custom SimpleBPETokenizer...")
+            if verbose:
+                print("Loading pre-trained custom SimpleBPETokenizer...")
             with open(tokenizer_path, "rb") as tf:
                 tokenizer = pickle.load(tf)
         else:
-            print("Training custom SimpleBPETokenizer from scratch on dataset...")
+            if verbose:
+                print("Training custom SimpleBPETokenizer from scratch on dataset...")
             tokenizer = SimpleBPETokenizer(full_text, target_vocab_size=1000)
             with open(tokenizer_path, "wb") as tf:
                 pickle.dump(tokenizer, tf)
-            print(f"BPE Tokenizer trained and saved to {tokenizer_path}")
+            if verbose:
+                print(f"BPE Tokenizer trained and saved to {tokenizer_path}")
         vocab_size = tokenizer.vocab_size
     elif tokenizer_type == "word":
         from src.tokenizer import WordTokenizer
@@ -122,23 +154,21 @@ def train_model(tokenizer_type: str = "bpe", max_iters: int = 1500, eval_interva
         tokenizer = CharacterTokenizer(full_text)
         vocab_size = tokenizer.vocab_size
 
-
-    print(f"Tokenizer type: {tokenizer_type.upper()} | Vocab Size: {vocab_size}")
-
-    print("Initializing DataLoader structures...")
+    if verbose:
+        print(f"Tokenizer type: {tokenizer_type.upper()} | Vocab Size: {vocab_size}")
+        print("Initializing DataLoader structures...")
     train_loader = MiniBatchDataLoader(tokenizer, is_train=True)
     val_loader = MiniBatchDataLoader(tokenizer, is_train=False)
 
-    # 2. GPT Architecture (hyperparameters live in src/config.py, not here)
-    embed_dim = EMBED_DIM
-    num_heads = NUM_HEADS
-    num_blocks = NUM_BLOCKS
-    block_size = BLOCK_SIZE
-    batch_size = BATCH_SIZE
-    use_swiglu = True
-    use_rope = True
+    # 2. GPT Architecture (hyperparameters default to src/config.py, overridable per call)
+    embed_dim = embed_dim or EMBED_DIM
+    num_heads = num_heads or NUM_HEADS
+    num_blocks = num_blocks or NUM_BLOCKS
+    block_size = block_size or BLOCK_SIZE
+    batch_size = batch_size or BATCH_SIZE
 
-    print(f"Creating GPT Model (Vocab: {vocab_size}, Dim: {embed_dim}, Heads: {num_heads}, Blocks: {num_blocks}, SwiGLU: {use_swiglu}, RoPE: {use_rope})")
+    if verbose:
+        print(f"Creating GPT Model (Vocab: {vocab_size}, Dim: {embed_dim}, Heads: {num_heads}, Blocks: {num_blocks}, SwiGLU: {use_swiglu}, RoPE: {use_rope})")
     model = GPT(
         vocab_size=vocab_size,
         embed_dim=embed_dim,
@@ -150,89 +180,111 @@ def train_model(tokenizer_type: str = "bpe", max_iters: int = 1500, eval_interva
         use_rope=use_rope
     )
     model.to(DEVICE)
-    
+    num_params = sum(p.numel() for p in model.parameters())
+
     # 3. Setup optimizer & LR scheduler
     optimizer = torch.optim.AdamW(model.parameters(), lr=LEARNING_RATE, weight_decay=1e-2)
-    
+
     # Tracking lists
     train_losses = []
     val_losses = []
     eval_steps = []
-    
-    print(f"Starting training loop for {max_iters} iterations...")
+
+    if verbose:
+        print(f"Starting training loop for {max_iters} iterations...")
+    start_time = time.time()
     for iter_step in range(max_iters + 1):
         # Update learning rate according to Cosine Decay with Warmup
         lr = get_lr(iter_step, max_steps=max_iters, max_lr=LEARNING_RATE, min_lr=LEARNING_RATE/10, warmup_steps=100)
         for param_group in optimizer.param_groups:
             param_group['lr'] = lr
-            
+
         # Periodically evaluate loss and save metrics
         if iter_step % eval_interval == 0:
             losses = estimate_loss(model, train_loader, val_loader, batch_size, block_size)
             train_losses.append(losses['train'])
             val_losses.append(losses['val'])
             eval_steps.append(iter_step)
-            ppl_val = np.exp(losses['val'])
-            print(f"Step {iter_step:5d} | LR: {lr:.6f} | Train Loss: {losses['train']:.4f} | Val Loss: {losses['val']:.4f} | Val Perplexity: {ppl_val:.2f}")
-            
-            # Print a quick sample generation snippet
-            prompt = "ROMEO:"
-            prompt_ids = torch.tensor([tokenizer.encode(prompt)], dtype=torch.long, device=DEVICE)
-            gen_ids = generate_text(model, prompt_ids, max_new_tokens=40, block_size=block_size, strategy="sample", temperature=0.8)
-            print(f"   [Generated Sample]: \"{tokenizer.decode(gen_ids[0].tolist())}\"\n")
-            
+            if verbose:
+                ppl_val = np.exp(losses['val'])
+                print(f"Step {iter_step:5d} | LR: {lr:.6f} | Train Loss: {losses['train']:.4f} | Val Loss: {losses['val']:.4f} | Val Perplexity: {ppl_val:.2f}")
+
         # Get next random batch
         xb, yb = train_loader.get_batch(batch_size, block_size)
-        
+
         # Forward pass and calculate loss
         logits, loss, _ = model(xb, yb)
 
-        
         # Zero gradients, backward pass, and update weights
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        
+
         # Gradient clipping to prevent exploding gradients
         torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        
+
         optimizer.step()
-        
+
+    elapsed_seconds = time.time() - start_time
+
     # Generate evaluation plots
-    try:
-        plot_metrics(train_losses, val_losses, eval_steps, "metrics_plot.png")
-    except Exception as e:
-        print(f"Warning: Could not save plot: {e}")
-    
-    # Final text generation demo using different strategies
-    print("\n" + "="*50)
-    print("FINAL TEXT GENERATION SAMPLES")
-    print("="*50)
-    
-    prompt = "ROMEO:\n"
-    prompt_ids = torch.tensor([tokenizer.encode(prompt)], dtype=torch.long, device=DEVICE)
-    
-    # Greedy
-    greedy_ids = generate_text(model, prompt_ids, max_new_tokens=100, block_size=block_size, strategy="greedy")
-    print(f"\n--- [Greedy Decoding] ---\n{tokenizer.decode(greedy_ids[0].tolist())}\n")
-    
-    # Temperature 0.7 + Top-K 20 + Top-P 0.9
-    temp_ids = generate_text(model, prompt_ids, max_new_tokens=100, block_size=block_size, strategy="sample", temperature=0.7, top_k=20, top_p=0.9)
-    print(f"\n--- [Temperature Sampling (0.7, Top-K 20, Top-P 0.9)] ---\n{tokenizer.decode(temp_ids[0].tolist())}\n")
-    
-    # Save checkpoint
-    checkpoint_path = "model_checkpoint.pt"
-    torch.save({
-        'model_state_dict': model.state_dict(),
+    if save_plot:
+        try:
+            plot_metrics(train_losses, val_losses, eval_steps, metrics_plot_path)
+        except Exception as e:
+            print(f"Warning: Could not save plot: {e}")
+
+    if verbose:
+        # Final text generation demo using different strategies
+        print("\n" + "="*50)
+        print("FINAL TEXT GENERATION SAMPLES")
+        print("="*50)
+
+        prompt = "ROMEO:\n"
+        prompt_ids = torch.tensor([tokenizer.encode(prompt)], dtype=torch.long, device=DEVICE)
+
+        greedy_ids = generate_text(model, prompt_ids, max_new_tokens=100, block_size=block_size, strategy="greedy")
+        print(f"\n--- [Greedy Decoding] ---\n{tokenizer.decode(greedy_ids[0].tolist())}\n")
+
+        temp_ids = generate_text(model, prompt_ids, max_new_tokens=100, block_size=block_size, strategy="sample", temperature=0.7, top_k=20, top_p=0.9)
+        print(f"\n--- [Temperature Sampling (0.7, Top-K 20, Top-P 0.9)] ---\n{tokenizer.decode(temp_ids[0].tolist())}\n")
+
+    if save_checkpoint:
+        os.makedirs(os.path.dirname(checkpoint_path) or ".", exist_ok=True)
+        torch.save({
+            'model_state_dict': model.state_dict(),
+            'vocab_size': vocab_size,
+            'embed_dim': embed_dim,
+            'num_heads': num_heads,
+            'num_blocks': num_blocks,
+            'block_size': block_size,
+            'tokenizer_type': tokenizer_type,
+            'use_swiglu': use_swiglu,
+            'use_rope': use_rope
+        }, checkpoint_path)
+        if verbose:
+            print(f"Trained model weights and config saved successfully to: {checkpoint_path}")
+
+    return {
+        'tokenizer_type': tokenizer_type,
         'vocab_size': vocab_size,
+        'use_swiglu': use_swiglu,
+        'use_rope': use_rope,
         'embed_dim': embed_dim,
         'num_heads': num_heads,
         'num_blocks': num_blocks,
         'block_size': block_size,
-        'tokenizer_type': tokenizer_type,
-        'use_swiglu': use_swiglu,
-        'use_rope': use_rope
-    }, checkpoint_path)
-    print(f"Trained model weights and config saved successfully to: {checkpoint_path}")
+        'num_params': num_params,
+        'max_iters': max_iters,
+        'elapsed_seconds': elapsed_seconds,
+        'final_train_loss': train_losses[-1],
+        'final_val_loss': val_losses[-1],
+        'final_val_ppl': float(np.exp(val_losses[-1])),
+        'best_val_loss': min(val_losses),
+        'best_val_ppl': float(np.exp(min(val_losses))),
+        'train_losses': train_losses,
+        'val_losses': val_losses,
+        'eval_steps': eval_steps,
+    }
 
 
 
