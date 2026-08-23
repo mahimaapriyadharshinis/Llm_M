@@ -5,3 +5,9 @@ matplotlib>=3.5.0
 requests>=2.28.0
 flask>=2.0.0
 
+# Optional tokenizer used by --tokenizer tiktoken
+tiktoken>=0.5.0
+
+# Optional desktop GUI (src/gui_app.py)
+PyQt5>=5.15.0
+

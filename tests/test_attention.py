@@ -1,22 +1,8 @@
 import unittest
 import torch
-from src.attention import CausalSelfAttention, MultiHeadAttention
+from src.attention import MultiHeadAttention
 
 class TestAttention(unittest.TestCase):
-    def test_single_head_attention_shapes(self):
-        batch_size = 4
-        seq_len = 16
-        embed_dim = 64
-        
-        x = torch.randn(batch_size, seq_len, embed_dim)
-        
-        # Test Causal Single-Head Attention
-        attention_module = CausalSelfAttention(embed_dim)
-        out = attention_module(x)
-        
-        # Output shape should match input shape
-        self.assertEqual(out.shape, (batch_size, seq_len, embed_dim))
-
     def test_multi_head_attention_shapes(self):
         batch_size = 4
         seq_len = 16

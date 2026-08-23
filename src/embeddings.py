@@ -105,11 +105,13 @@ class RotaryPositionalEmbedding(nn.Module):
         freqs_cis = torch.polar(torch.ones_like(freqs), freqs)
         self.register_buffer("freqs_cis", freqs_cis, persistent=False)
 
-    def forward(self, x: torch.Tensor, seq_len: int = None) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, start_pos: int = 0) -> torch.Tensor:
         # x shape: (batch_size, seq_len, n_heads, head_dim)
-        if seq_len is None:
-            seq_len = x.shape[1]
-        freqs_cis = self.freqs_cis[:seq_len]
+        # start_pos is the absolute position of x[:, 0] in the full sequence -- this
+        # must account for tokens already consumed into the KV cache, otherwise every
+        # newly generated token gets rotated as if it were position 0.
+        seq_len = x.shape[1]
+        freqs_cis = self.freqs_cis[start_pos:start_pos + seq_len]
         return apply_rotary_emb(x, freqs_cis)
 
 

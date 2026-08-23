@@ -39,5 +39,36 @@ class TestTokenizers(unittest.TestCase):
         self.assertEqual(padded[1], [3, 4, 5])
         self.assertEqual(masks[1], [1, 1, 1])
 
+    def test_character_tokenizer_empty_string(self):
+        tokenizer = CharacterTokenizer(self.sample_text)
+        self.assertEqual(tokenizer.encode(""), [])
+        self.assertEqual(tokenizer.decode([]), "")
+
+    def test_character_tokenizer_unicode(self):
+        text = "héllo wörld — café"
+        tokenizer = CharacterTokenizer(text)
+        encoded = tokenizer.encode(text)
+        self.assertEqual(tokenizer.decode(encoded), text)
+
+    def test_character_tokenizer_unseen_char_maps_to_unk(self):
+        tokenizer = CharacterTokenizer(self.sample_text)
+        # 'z' never appears in sample_text, so it must fall back to <UNK> rather than crash
+        encoded = tokenizer.encode("z")
+        self.assertEqual(encoded, [tokenizer.stoi[tokenizer.UNK]])
+
+    def test_bpe_tokenizer_empty_string(self):
+        tokenizer = SimpleBPETokenizer(self.sample_text, target_vocab_size=50)
+        self.assertEqual(tokenizer.encode(""), [])
+        self.assertEqual(tokenizer.decode([]), "")
+
+    def test_bpe_tokenizer_unseen_word_does_not_crash(self):
+        tokenizer = SimpleBPETokenizer(self.sample_text, target_vocab_size=50)
+        # "xyzzy" never appeared during training; encoding must degrade gracefully
+        # (fall back to characters/<UNK>) instead of raising.
+        encoded = tokenizer.encode("xyzzy")
+        self.assertTrue(len(encoded) > 0)
+        for token_id in encoded:
+            self.assertIn(token_id, tokenizer.itos)
+
 if __name__ == "__main__":
     unittest.main()

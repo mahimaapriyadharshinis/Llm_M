@@ -124,22 +124,21 @@ def train_model(tokenizer_type: str = "bpe", max_iters: int = 1500, eval_interva
 
 
     print(f"Tokenizer type: {tokenizer_type.upper()} | Vocab Size: {vocab_size}")
-    
+
     print("Initializing DataLoader structures...")
     train_loader = MiniBatchDataLoader(tokenizer, is_train=True)
     val_loader = MiniBatchDataLoader(tokenizer, is_train=False)
-    
-    # 2. Fast Balanced GPT Architecture (GPU/CPU Accelerated)
-    embed_dim = 192
-    num_heads = 6
-    num_blocks = 4
-    block_size = 128
-    batch_size = 32
 
+    # 2. GPT Architecture (hyperparameters live in src/config.py, not here)
+    embed_dim = EMBED_DIM
+    num_heads = NUM_HEADS
+    num_blocks = NUM_BLOCKS
+    block_size = BLOCK_SIZE
+    batch_size = BATCH_SIZE
+    use_swiglu = True
+    use_rope = True
 
-
-    
-    print(f"Creating GPT Model (Vocab: {vocab_size}, Dim: {embed_dim}, Heads: {num_heads}, Blocks: {num_blocks}, SwiGLU: True, RoPE: True)")
+    print(f"Creating GPT Model (Vocab: {vocab_size}, Dim: {embed_dim}, Heads: {num_heads}, Blocks: {num_blocks}, SwiGLU: {use_swiglu}, RoPE: {use_rope})")
     model = GPT(
         vocab_size=vocab_size,
         embed_dim=embed_dim,
@@ -147,8 +146,8 @@ def train_model(tokenizer_type: str = "bpe", max_iters: int = 1500, eval_interva
         num_heads=num_heads,
         num_blocks=num_blocks,
         dropout=DROPOUT,
-        use_swiglu=True,
-        use_rope=True
+        use_swiglu=use_swiglu,
+        use_rope=use_rope
     )
     model.to(DEVICE)
     
@@ -229,7 +228,9 @@ def train_model(tokenizer_type: str = "bpe", max_iters: int = 1500, eval_interva
         'num_heads': num_heads,
         'num_blocks': num_blocks,
         'block_size': block_size,
-        'tokenizer_type': tokenizer_type
+        'tokenizer_type': tokenizer_type,
+        'use_swiglu': use_swiglu,
+        'use_rope': use_rope
     }, checkpoint_path)
     print(f"Trained model weights and config saved successfully to: {checkpoint_path}")
 
@@ -237,7 +238,7 @@ def train_model(tokenizer_type: str = "bpe", max_iters: int = 1500, eval_interva
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train custom GPT model from scratch")
-    parser.add_argument("--tokenizer", type=str, default="tiktoken", choices=["bpe", "char", "word", "tiktoken"], help="Tokenizer type")
+    parser.add_argument("--tokenizer", type=str, default="bpe", choices=["bpe", "char", "word", "tiktoken"], help="Tokenizer type")
     parser.add_argument("--iters", type=int, default=1000, help="Training iterations")
     parser.add_argument("--eval_interval", type=int, default=100, help="Evaluation step interval")
     args = parser.parse_args()

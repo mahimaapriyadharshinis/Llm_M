@@ -10,6 +10,7 @@ from PyQt5.QtGui import QFont, QColor, QPalette, QLinearGradient, QBrush
 from src.tokenizer import CharacterTokenizer
 from src.model import GPT
 from src.generate import generate_text
+from src.checkpoint import load_trained_model, DEFAULT_CHECKPOINT_PATH
 from src.config import DEVICE
 
 # A high-end dark, glowing premium UI style inspired by the user's reference image.
@@ -77,56 +78,25 @@ class ModernChatWindow(QMainWindow):
         with open(DATASET_PATH, "r", encoding="utf-8") as f:
             text = f.read()
 
-        self.checkpoint_path = "model_checkpoint.pt"
-        self.tokenizer_path = "bpe_tokenizer.pkl"
-        
-        if os.path.exists(self.tokenizer_path):
-            import pickle
-            with open(self.tokenizer_path, "rb") as tf:
-                self.tokenizer = pickle.load(tf)
-        else:
-            self.tokenizer = CharacterTokenizer(text)
-        
-        vocab_size = self.tokenizer.vocab_size
-        embed_dim = 256
-        block_size = 128
-        num_heads = 8
-        num_blocks = 4
-        
-        if os.path.exists(self.checkpoint_path):
-            checkpoint = torch.load(self.checkpoint_path, map_location=DEVICE)
-            if isinstance(checkpoint, dict) and 'model_state_dict' in checkpoint:
-                vocab_size = checkpoint.get('vocab_size', vocab_size)
-                embed_dim = checkpoint.get('embed_dim', embed_dim)
-                block_size = checkpoint.get('block_size', block_size)
-                num_heads = checkpoint.get('num_heads', num_heads)
-                num_blocks = checkpoint.get('num_blocks', num_blocks)
-                state_dict = checkpoint['model_state_dict']
-            else:
-                state_dict = checkpoint
-                
-            self.model = GPT(
-                vocab_size=vocab_size,
-                embed_dim=embed_dim,
-                block_size=block_size,
-                num_heads=num_heads,
-                num_blocks=num_blocks,
-                use_swiglu=True
-            )
-            self.model.load_state_dict(state_dict)
+        self.checkpoint_path = DEFAULT_CHECKPOINT_PATH
+
+        try:
+            self.model, self.tokenizer, self.block_size = load_trained_model(dataset_text=text)
             self.trained = True
-        else:
+        except FileNotFoundError:
+            self.tokenizer = CharacterTokenizer(text)
+            self.block_size = 64
             self.model = GPT(
-                vocab_size=vocab_size,
+                vocab_size=self.tokenizer.vocab_size,
                 embed_dim=128,
-                block_size=64,
+                block_size=self.block_size,
                 num_heads=4,
                 num_blocks=3,
                 use_swiglu=False
             )
+            self.model.to(DEVICE)
             self.trained = False
-            
-        self.model.to(DEVICE)
+
         self.init_ui()
 
     def init_ui(self):
@@ -167,10 +137,10 @@ class ModernChatWindow(QMainWindow):
         
         status_text = "Trained weights loaded. Ready." if self.trained else "WARNING: Untrained weights. Run 'python src/train.py' first!"
         self.terminal.setText(
-            "1   Last login: Thu Jul 16, 2026 on console\n"
-            "2   * Model: GPT-Decoder (128d, 3-Blocks, 4-Heads)\n"
-            "3   * Vocab size: 69 tokens\n"
-            f"4   * Status: {status_text}\n\n"
+            f"* Model: GPT-Decoder ({self.model.embedding.token_emb.embedding.embedding_dim}d, "
+            f"{len(self.model.blocks)}-Blocks, {self.model.blocks[0].attn.num_heads}-Heads)\n"
+            f"* Vocab size: {self.tokenizer.vocab_size if hasattr(self.tokenizer, 'vocab_size') else self.tokenizer.n_vocab} tokens\n"
+            f"* Status: {status_text}\n\n"
         )
         
         # Apply premium shadow effect to terminal
@@ -217,7 +187,7 @@ class ModernChatWindow(QMainWindow):
             model=self.model,
             idx=prompt_ids,
             max_new_tokens=100,
-            block_size=64,
+            block_size=self.block_size,
             strategy="sample",
             temperature=0.8,
             top_k=10,

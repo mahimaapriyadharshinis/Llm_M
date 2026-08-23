@@ -66,45 +66,6 @@ class ScaleDotProductAttention(nn.Module):
         return output, attention_weights
 
 
-class CausalSelfAttention(nn.Module):
-    """
-    Single-head causal self-attention module.
-    """
-    def __init__(self, embed_dim: int, dropout: float = 0.0):
-        super().__init__()
-        self.q_proj = nn.Linear(embed_dim, embed_dim, bias=False)
-        self.k_proj = nn.Linear(embed_dim, embed_dim, bias=False)
-        self.v_proj = nn.Linear(embed_dim, embed_dim, bias=False)
-        
-        self.out_proj = nn.Linear(embed_dim, embed_dim)
-        self.attention = ScaleDotProductAttention(dropout)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        B, T, C = x.shape
-        
-        # Project inputs to Queries, Keys, and Values
-        # Shape: (B, T, C)
-        q = self.q_proj(x)
-        k = self.k_proj(x)
-        v = self.v_proj(x)
-        
-        # Add a dummy head dimension for compatibility: (B, 1, T, C)
-        q = q.unsqueeze(1)
-        k = k.unsqueeze(1)
-        v = v.unsqueeze(1)
-        
-        # Create lower-triangular causal mask: (T, T)
-        # 1s where the model can look, 0s where it cannot (future tokens)
-        causal_mask = torch.tril(torch.ones(T, T, device=x.device)).view(1, 1, T, T)
-        
-        # Compute attention
-        out, _ = self.attention(q, k, v, mask=causal_mask)
-        
-        # Squeeze head dimension out and project back to embed_dim
-        out = out.squeeze(1)  # (B, T, C)
-        return self.out_proj(out)
-
-
 class MultiHeadAttention(nn.Module):
     """
     Implements Multi-Head Causal Self-Attention supporting RoPE and KV Cache.
@@ -145,8 +106,11 @@ class MultiHeadAttention(nn.Module):
         v = v.view(B, T, self.num_heads, self.head_dim)
 
         if self.use_rope:
-            q = self.rope(q)
-            k = self.rope(k)
+            # New tokens start right after whatever is already in the KV cache, so RoPE
+            # must rotate them by their true absolute position, not position 0.
+            start_pos = kv_cache[0].shape[2] if kv_cache is not None else 0
+            q = self.rope(q, start_pos=start_pos)
+            k = self.rope(k, start_pos=start_pos)
 
         q = q.transpose(1, 2)
         k = k.transpose(1, 2)

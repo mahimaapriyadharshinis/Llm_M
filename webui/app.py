@@ -2,12 +2,12 @@ import os
 import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import torch
-import torch.nn.functional as F
 from flask import Flask, render_template_string, request, jsonify
 
 from src.tokenizer import CharacterTokenizer
 from src.model import GPT
 from src.generate import generate_text
+from src.checkpoint import load_trained_model, DEFAULT_CHECKPOINT_PATH
 from src.config import DEVICE, DATASET_PATH
 
 app = Flask(__name__)
@@ -190,59 +190,17 @@ def load_model():
     with open(DATASET_PATH, "r", encoding="utf-8") as f:
         text = f.read()
 
-    checkpoint_path = "model_checkpoint.pt"
-    tokenizer_path = "bpe_tokenizer.pkl"
-    tokenizer_type = "char"
-
-    if os.path.exists(checkpoint_path):
-        checkpoint = torch.load(checkpoint_path, map_location=DEVICE)
-        if isinstance(checkpoint, dict) and 'model_state_dict' in checkpoint:
-            vocab_size = checkpoint.get('vocab_size', 69)
-            embed_dim = checkpoint.get('embed_dim', 128)
-            block_size = checkpoint.get('block_size', 64)
-            num_heads = checkpoint.get('num_heads', 4)
-            num_blocks = checkpoint.get('num_blocks', 3)
-            tokenizer_type = checkpoint.get('tokenizer_type', 'char')
-            state_dict = checkpoint['model_state_dict']
-        else:
-            state_dict = checkpoint
-            vocab_size = 69
-            embed_dim = 128
-            block_size = 64
-            num_heads = 4
-            num_blocks = 3
-
-        if tokenizer_type == "tiktoken":
-            import tiktoken
-            tokenizer = tiktoken.get_encoding("gpt2")
-        elif tokenizer_type == "bpe" and os.path.exists(tokenizer_path):
-            import pickle
-            with open(tokenizer_path, "rb") as tf:
-                tokenizer = pickle.load(tf)
-        elif tokenizer_type == "word":
-            from src.tokenizer import WordTokenizer
-            tokenizer = WordTokenizer(text)
-        else:
-            tokenizer = CharacterTokenizer(text)
-
-
-
-        model = GPT(
-            vocab_size=vocab_size,
-            embed_dim=embed_dim,
-            block_size=block_size,
-            num_heads=num_heads,
-            num_blocks=num_blocks,
-            use_swiglu=True,
-            use_rope=True
-        )
-        model.load_state_dict(state_dict)
-    else:
+    try:
+        model, tokenizer, block_size = load_trained_model(dataset_text=text)
+        print(f"Loaded trained checkpoint from {DEFAULT_CHECKPOINT_PATH}")
+    except FileNotFoundError:
+        print(f"Warning: no checkpoint found at {DEFAULT_CHECKPOINT_PATH} -- serving an UNTRAINED model. "
+              f"Run 'python src/train.py' first for real output.")
         tokenizer = CharacterTokenizer(text)
-        model = GPT(vocab_size=tokenizer.vocab_size, embed_dim=128, block_size=64, num_heads=4, num_blocks=3)
-
-    model.to(DEVICE)
-    model.eval()
+        block_size = 64
+        model = GPT(vocab_size=tokenizer.vocab_size, embed_dim=128, block_size=block_size, num_heads=4, num_blocks=3)
+        model.to(DEVICE)
+        model.eval()
 
 
 @app.route('/')
