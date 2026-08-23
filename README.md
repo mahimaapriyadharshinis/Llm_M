@@ -1,5 +1,7 @@
 # Decoder-Only Large Language Model (LLM) from Scratch
 
+[![Tests](https://github.com/mahimaapriyadharshinis/Llm_M/actions/workflows/tests.yml/badge.svg)](https://github.com/mahimaapriyadharshinis/Llm_M/actions/workflows/tests.yml)
+
 An end-to-end educational and production-level Generative Pre-trained Transformer (GPT-style) Language Model implemented completely from scratch using **Python** and **PyTorch**. 
 
 This project demonstrates the complete engineering pipeline of modern Large Language Models: tokenization strategies, scaled self-attention, SOTA Transformer layer architectures (LLaMA 3 standards), autoregressive decoding, and a web dashboard interface.
