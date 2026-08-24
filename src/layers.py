@@ -1,3 +1,5 @@
+from typing import Optional
+
 import torch
 import torch.nn as nn
 
@@ -114,6 +116,9 @@ class TransformerBlock(nn.Module):
     """
     def __init__(self, embed_dim: int, num_heads: int, dropout: float = 0.0, use_swiglu: bool = True, use_rope: bool = False):
         super().__init__()
+        self.ln1: nn.Module
+        self.ln2: nn.Module
+        self.ffwd: nn.Module
         if use_swiglu:
             self.ln1 = RMSNorm(embed_dim)
             self.ln2 = RMSNorm(embed_dim)
@@ -125,7 +130,7 @@ class TransformerBlock(nn.Module):
 
         self.attn = MultiHeadAttention(embed_dim, num_heads, dropout, use_rope=use_rope)
 
-    def forward(self, x: torch.Tensor, kv_cache: tuple = None) -> tuple:
+    def forward(self, x: torch.Tensor, kv_cache: Optional[tuple] = None) -> tuple:
         # Pre-LN structure with Residual Skip Connections
         attn_out, new_kv_cache = self.attn(self.ln1(x), kv_cache=kv_cache)
         x = x + attn_out

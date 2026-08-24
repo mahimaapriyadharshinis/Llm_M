@@ -19,7 +19,7 @@ from src.checkpoint import load_trained_model
 from src.config import DATASET_PATH, DEVICE
 
 
-def get_token_labels(tokenizer, prompt: str) -> list:
+def get_token_labels(tokenizer, prompt: str) -> tuple:
     """Best-effort per-token string labels for axis ticks, tokenizer-agnostic."""
     ids = tokenizer.encode(prompt)
     labels = []

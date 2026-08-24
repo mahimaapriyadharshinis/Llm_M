@@ -69,6 +69,7 @@ class PositionalEmbedding(nn.Module):
         pe[:, 1::2] = torch.cos(position * div_term)
         
         # Register as buffer so it's saved in the state_dict but not updated by backpropagation
+        self.pe: torch.Tensor
         self.register_buffer('pe', pe.unsqueeze(0))  # shape: (1, block_size, embed_dim)
 
     def forward(self, seq_len: int) -> torch.Tensor:
@@ -104,6 +105,7 @@ class RotaryPositionalEmbedding(nn.Module):
         t = torch.arange(max_seq_len, dtype=torch.float32)
         freqs = torch.outer(t, freqs)
         freqs_cis = torch.polar(torch.ones_like(freqs), freqs)
+        self.freqs_cis: torch.Tensor
         self.register_buffer("freqs_cis", freqs_cis, persistent=False)
 
     def forward(self, x: torch.Tensor, start_pos: int = 0) -> torch.Tensor:

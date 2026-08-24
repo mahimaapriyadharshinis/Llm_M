@@ -1,5 +1,5 @@
 import re
-from typing import List
+from typing import Dict, List
 
 # =====================================================================
 # THEORY OF TOKENIZATION (FOR BEGINNERS)
@@ -138,7 +138,7 @@ class SimpleBPETokenizer:
         # We represent text as a list of words, where each word is a list of characters
         # E.g. "hug" -> ['h', 'u', 'g']
         words = text.split()
-        word_freqs = {}
+        word_freqs: Dict[str, int] = {}
         for word in words:
             word_freqs[word] = word_freqs.get(word, 0) + 1
             
@@ -154,18 +154,18 @@ class SimpleBPETokenizer:
         self.merges = {}  # Map of (token1, token2) -> merged_token
 
         for _ in range(num_merges):
-            pairs = {}
+            pairs: Dict[tuple, int] = {}
             for word, split in splits.items():
                 freq = word_freqs[word]
                 for i in range(len(split) - 1):
                     pair = (split[i], split[i+1])
                     pairs[pair] = pairs.get(pair, 0) + freq
-            
+
             if not pairs:
                 break
-                
+
             # Find the most frequent pair
-            best_pair = max(pairs, key=pairs.get)
+            best_pair = max(pairs, key=lambda p: pairs[p])
             merged_token = "".join(best_pair)
             
             # Update vocabulary mapping

@@ -1,5 +1,5 @@
 import os
-from typing import Dict, Tuple
+from typing import Any, Dict, Tuple
 
 import requests
 
@@ -25,7 +25,7 @@ def download_dataset() -> None:
     
     print(f"Dataset successfully saved to: {DATASET_PATH}")
 
-def analyze_dataset() -> Dict[str, any]:
+def analyze_dataset() -> Dict[str, Any]:
     """
     Loads the raw text, computes basic vocabulary and text statistics,
     and returns a summary dictionary.
@@ -41,7 +41,7 @@ def analyze_dataset() -> Dict[str, any]:
     vocab_size = len(unique_chars)
 
     # Let's count some character distributions to understand vocabulary frequency
-    char_freq = {}
+    char_freq: Dict[str, int] = {}
     for char in text[:10000]:  # Scan first 10,000 characters for a quick sample distribution
         char_freq[char] = char_freq.get(char, 0) + 1
 

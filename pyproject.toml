@@ -11,7 +11,7 @@ license = { text = "MIT" }
 dynamic = ["dependencies"]
 
 [project.optional-dependencies]
-dev = ["ruff>=0.6"]
+dev = ["ruff>=0.6", "mypy>=1.10", "pytest-cov>=5.0"]
 
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }
@@ -27,3 +27,7 @@ line-length = 120
 # order) -- deliberately not the full stylistic rule set, so CI stays a useful
 # gate instead of pedantic noise on code that was never auto-formatted.
 select = ["F", "I"]
+
+[tool.mypy]
+ignore_missing_imports = true
+explicit_package_bases = true

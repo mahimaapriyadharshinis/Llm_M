@@ -26,9 +26,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install coverage -q
 
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+      - name: Run unit tests with coverage
+        run: |
+          python -m coverage run -m unittest discover -s tests -v
+          python -m coverage report -m
 
   lint:
     runs-on: ubuntu-latest
@@ -42,8 +45,11 @@ jobs:
           python-version: "3.13"
           cache: pip
 
-      - name: Install ruff
-        run: pip install ruff -q
+      - name: Install ruff, mypy, and runtime deps (mypy needs these installed to resolve imports)
+        run: pip install ruff mypy torch numpy matplotlib -q
 
       - name: Run ruff
         run: python -m ruff check .
+
+      - name: Run mypy
+        run: python -m mypy src webui experiments

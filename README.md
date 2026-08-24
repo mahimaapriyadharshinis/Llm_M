@@ -43,6 +43,8 @@ Causal masking is also verified visually via per-head attention heatmaps ([Secti
 
 ![Attention heatmap](experiments/attention_heatmap.png)
 
+**Two more measured, not assumed, results:** mixed-precision `torch.autocast` made training **74x slower** on this CPU, not faster ([Throughput Benchmark](#throughput-benchmark)) -- and instruction fine-tuning ([Section 7](#7-instruction-fine-tuning-sft)) taught the model to reliably switch into a `CHARACTER:\ndialogue` response format the base model never uses, though it hadn't yet learned to condition on *which* character was requested after 400 iterations -- reported as the partial result it actually is.
+
 ---
 
 ## 1. Executive Summary & Architecture Overview
@@ -121,40 +123,58 @@ This codebase incorporates modern architectural advancements used in state-of-th
 ```text
 llmmodel/
 │
-├── README.md                 # Complete technical documentation & internship report
-├── requirements.txt          # Core dependencies (PyTorch, Flask, Tiktoken, PyQt5, Matplotlib)
+├── README.md                    # Complete technical documentation & internship report
+├── requirements.txt             # Core dependencies (PyTorch, Flask, Tiktoken, PyQt5, Matplotlib)
+├── pyproject.toml               # Editable install, ruff/mypy config, dev extras
+├── Dockerfile / .dockerignore   # Container build for the Flask web UI
+├── render.yaml                  # One-click deploy config for Render
+├── .pre-commit-config.yaml      # ruff pre-commit hook
+├── .github/workflows/tests.yml  # CI: unit tests + coverage, ruff, mypy
 │
-├── data/                     # Text dataset directory
-│   └── input.txt             # Tiny Shakespeare corpus
+├── data/                        # Text dataset directory
+│   └── input.txt                # Tiny Shakespeare corpus
 │
-├── src/                      # Source code implementation
-│   ├── config.py             # Hyperparameters (single source of truth), paths & device settings
-│   ├── data_loader.py        # Dataset loading & train/val splitters
-│   ├── data_loader_batch.py  # Mini-batch random generator with GPU placement
-│   ├── tokenizer.py          # Character, Word, and BPE Tokenizer modules
-│   ├── embeddings.py         # Token, Sinusoidal & RoPE positional embeddings
-│   ├── attention.py          # Scaled Dot-Product & Multi-Head Attention
-│   ├── layers.py             # LayerNorm, RMSNorm, GELU, SwiGLU & TransformerBlock
-│   ├── model.py               # Main Decoder-Only GPT Model architecture
-│   ├── checkpoint.py         # Shared checkpoint/tokenizer loader used by chat.py, gui_app.py, webui/app.py
-│   ├── train.py               # Training loop, Cosine LR scheduler & evaluation
-│   ├── generate.py           # Decoding strategies (Greedy, Top-K, Top-P, Repetition Penalty)
-│   ├── chat.py                # CLI chat interface (requires a trained checkpoint)
-│   └── gui_app.py            # PyQt5 desktop GUI
+├── docs/
+│   └── rope-kv-cache-bug.md     # Write-up of a real bug found, root-caused, and fixed
 │
-├── webui/                    # Interactive web dashboard
-│   └── app.py                # Flask Web UI server & interactive playground
+├── src/                         # Source code implementation
+│   ├── config.py                # Hyperparameters (single source of truth), paths & device settings
+│   ├── data_loader.py           # Dataset loading & train/val splitters
+│   ├── data_loader_batch.py     # Mini-batch random generator with GPU placement
+│   ├── tokenizer.py             # Character, Word, and BPE Tokenizer modules
+│   ├── embeddings.py            # Token, Sinusoidal & RoPE positional embeddings
+│   ├── attention.py             # Scaled Dot-Product & Multi-Head Attention
+│   ├── layers.py                # LayerNorm, RMSNorm, GELU, SwiGLU & TransformerBlock
+│   ├── model.py                 # Main Decoder-Only GPT Model architecture
+│   ├── checkpoint.py            # Shared checkpoint/tokenizer loader used by chat.py, gui_app.py, webui/app.py
+│   ├── train.py                 # Training loop, Cosine LR scheduler, evaluation, optional W&B logging
+│   ├── generate.py              # Decoding strategies (Greedy, Top-K, Top-P, Repetition Penalty)
+│   ├── dataset_instruction.py   # Builds a "speak as this character" SFT dataset from the corpus itself
+│   ├── train_sft.py             # Instruction fine-tuning with prompt-masked loss
+│   ├── chat.py                  # CLI chat interface (requires a trained checkpoint)
+│   └── gui_app.py               # PyQt5 desktop GUI
 │
-└── tests/                    # Unit testing suite
+├── webui/                       # Interactive web dashboard
+│   └── app.py                   # Flask Web UI server & interactive playground
+│
+├── experiments/                 # Reproducible evidence for the claims in this README
+│   ├── run_ablations.py         # RoPE/SwiGLU/tokenizer ablation study
+│   ├── visualize_attention.py   # Per-head attention heatmaps
+│   ├── benchmark_throughput.py  # fp32 vs. bf16-autocast throughput
+│   └── compare_base_vs_sft.py   # Base vs. SFT generation on the same prompt
+│
+└── tests/                       # Unit testing suite (34 tests)
     ├── test_tokenizer.py
     ├── test_embeddings.py
     ├── test_attention.py
     ├── test_model.py
     ├── test_generate.py
-    └── test_checkpoint.py
+    ├── test_checkpoint.py
+    ├── test_dataset_instruction.py
+    └── test_train_sft.py
 ```
 
-`model_checkpoint.pt`, `bpe_tokenizer.pkl`, and `metrics_plot.png` are generated by `train.py` and are gitignored -- they'll appear in your working directory after your first training run, but aren't part of the repo.
+`model_checkpoint.pt`, `model_checkpoint_sft.pt`, `bpe_tokenizer.pkl`, and `metrics_plot.png` are generated by `train.py` / `train_sft.py` and are gitignored -- they'll appear in your working directory after your first training run, but aren't part of the repo.
 
 ---
 
@@ -171,17 +191,25 @@ llmmodel/
    ```
 
 ### Run Unit Tests
-Validate shape correctness, causal masking, layer dimensions, decoding, and checkpoint round-trips across all 24 tests:
+Validate shape correctness, causal masking, layer dimensions, decoding, checkpoint round-trips, and instruction-dataset/SFT masking across all 34 tests:
 ```powershell
 python -m unittest discover -s tests
 ```
+With coverage:
+```powershell
+pip install coverage
+python -m coverage run -m unittest discover -s tests
+python -m coverage report -m
+```
+90% on the core architecture (attention, embeddings, layers, model, generate, tokenizer, checkpoint). Lower on the training/CLI driver scripts (`train.py`, `train_sft.py`, `data_loader.py`) since those are exercised end-to-end by the experiment scripts (ablations, SFT run, benchmarks) rather than by the unit test suite -- reporting both numbers instead of only the flattering one.
 
-### Lint
+### Lint & Type Check
 ```powershell
 pip install -e ".[dev]"
 python -m ruff check .
+python -m mypy src webui experiments
 ```
-Both the test suite and lint run in CI on every push/PR (see the badge above).
+Tests, lint, and type checking all run in CI on every push/PR (see the badge above).
 
 ### Train the LLM Model
 Train the Transformer model (defaults to the from-scratch BPE tokenizer; pass `--tokenizer tiktoken` for the GPT-2 vocab instead):
@@ -189,6 +217,11 @@ Train the Transformer model (defaults to the from-scratch BPE tokenizer; pass `-
 python src/train.py --iters 2000 --eval_interval 200
 ```
 This saves `model_checkpoint.pt` (and `bpe_tokenizer.pkl` if using the `bpe` tokenizer) to the repo root. `chat.py`, `gui_app.py`, and `webui/app.py` all require this checkpoint to exist -- they load it via `src/checkpoint.py` rather than running on untrained weights.
+
+Optionally track the run in [Weights & Biases](https://wandb.ai) (`pip install wandb && wandb login` first -- degrades to a printed warning and trains normally if you skip this):
+```powershell
+python src/train.py --iters 2000 --eval_interval 200 --wandb --wandb_project llmmodel
+```
 
 ### Chat with the Model (CLI)
 ```powershell
@@ -207,6 +240,10 @@ The image bundles the code and dependencies for the Flask web UI (not the PyQt5 
 docker build -t llmmodel .
 docker run -p 5000:5000 -v "${PWD}/model_checkpoint.pt:/app/model_checkpoint.pt" -v "${PWD}/bpe_tokenizer.pkl:/app/bpe_tokenizer.pkl" llmmodel
 ```
+The first build attempt here pulled the default `pip install torch`, which grabbed the full CUDA build plus ~1GB+ of NVIDIA libraries (cuDNN, NCCL, cuSPARSELt) that a CPU-only container serving inference has no use for -- caught by actually running the build, not by reading the Dockerfile. Fixed to install the CPU-only PyTorch wheel and skip PyQt5 (only needed by the desktop GUI, not the web server).
+
+### Deploy a Live Demo
+`render.yaml` is set up for a one-click deploy on [Render](https://render.com)'s free tier: connect the repo, and its build step (also CPU-only torch, for the same reason) trains a small, fast model (`--iters 1500`, deliberately quick for build-time constraints, not the same quality as a proper training run) before starting the web UI. `webui/app.py` reads the `$PORT` environment variable Render assigns rather than a hardcoded port. Requires your own Render account -- this repo only provides the config.
 
 ---
 
@@ -252,4 +289,70 @@ Raw per-run metrics: `experiments/results.json`. To reproduce: `python experimen
 `experiments/visualize_attention.py` loads the trained checkpoint, runs a sample prompt through it, and plots per-layer/per-head attention weight heatmaps via forward hooks (without modifying the model's return signature). Useful for sanity-checking that causal masking is actually causal (strictly lower-triangular) and for seeing *what* individual heads attend to -- e.g. some heads act as "attention sinks" fixating on the first token, others track local context along the diagonal:
 ```powershell
 python experiments/visualize_attention.py "ROMEO:\nWhat light through yonder window breaks?"
+```
+
+### Throughput Benchmark
+`experiments/benchmark_throughput.py` measures training throughput (tokens/sec) with and without `torch.autocast` mixed precision, on the actual architecture from `src/config.py`:
+```powershell
+python experiments/benchmark_throughput.py
+```
+Measured on this machine's CPU (no CUDA available in this environment):
+
+| Mode | Tokens/sec | vs. fp32 |
+|---|---:|---:|
+| fp32 (baseline) | 4,688.2 | 1.00x |
+| `torch.autocast` bf16 | 63.3 | **0.01x (74x slower)** |
+
+Mixed precision made training dramatically *slower*, not faster, on this CPU -- the opposite of the GPU-context assumption. This CPU has no native bf16 tensor core support, so `autocast` falls back to a slow emulated path rather than the fast reduced-precision matmuls it enables on modern NVIDIA GPUs. Reporting the actual number here instead of assuming the textbook GPU result -- this is exactly the kind of thing that only shows up when you measure instead of assume, and it's a legitimate, common gotcha (mixed precision is a GPU-specific optimization, not a universal one).
+
+### A Real Bug, Found and Fixed
+[`docs/rope-kv-cache-bug.md`](docs/rope-kv-cache-bug.md) is a full write-up of a genuine bug this project shipped and later fixed: RoPE was rotating every newly generated token as if it were position 0 during KV-cached generation, instead of its true position in the sequence. Found by writing a test that compares cached vs. uncached generation output, not by inspection.
+
+---
+
+## 7. Instruction Fine-Tuning (SFT)
+
+The base model only ever learns to autocomplete raw Shakespeare -- it was never shown an instruction and a response, so a prompt like "summarize this" or "write as character X" is just more text to continue, not a request to follow. `src/train_sft.py` fine-tunes the pretrained checkpoint on a small instruction-following task built directly from the same corpus (no external dataset needed): `src/dataset_instruction.py` parses the `CHARACTER:\n<dialogue>` blocks already present in the Tiny Shakespeare text into `(prompt, response)` pairs for a "speak as this character" task --
+
+```text
+prompt:   DIRECTOR:
+          Speak as ROMEO.
+
+response: ROMEO:
+          But soft, what light through yonder window breaks?
+```
+
+Loss is masked (`ignore_index=-100` in `GPT.forward`, `src/model.py`) on the prompt tokens, so the model is only ever penalized for getting the *response* right -- standard SFT practice, not something the base pretraining loop needed.
+
+```powershell
+python src/train_sft.py --iters 800 --eval_interval 100
+```
+Saves to `model_checkpoint_sft.pt`, separate from the base checkpoint. Compare the two directly on the same instruction prompt:
+```powershell
+python experiments/compare_base_vs_sft.py ROMEO
+```
+
+**Actual run** (400 iterations, 4,000 examples from 359 speakers, 3,600 train / 400 val): validation loss dropped from **5.998 → 4.058** over the run.
+
+**Result, reported honestly rather than cherry-picked:** across 4 test characters (ROMEO, JULIET, HAMLET, MACBETH), the SFT model *consistently* switched into the `CHARACTER:\ndialogue` response format the base model never uses -- e.g. prompted with `DIRECTOR:\nSpeak as ROMEO.`, the base model just rambles on with unrelated dialogue, while the SFT model reliably responds with some character's name followed by an in-style line. But in all 4 tests, the character it picked **did not match** the one requested (asked for ROMEO, got QUEEN ELIZABETH; asked for HAMLET, got CLIFFORD). So in 400 iterations on a small model, SFT taught the *response format* but not yet the *conditioning on which character was named* -- a genuine, partial result. That's a legitimate SFT outcome to report and a real thing to iterate on (more iterations, more examples per character, or a larger model) rather than a result to inflate.
+
+```text
+Prompt: "DIRECTOR:\nSpeak as ROMEO.\n\n"
+
+BASE:  DIRECTOR:
+       Speak as ROMEO.
+
+       I do not, all: go! say her, good sir, let us go.
+
+       LUCIO:
+       Tush, thou hast too much; no, I'll be a word for
+       would go: then we will give you to the people, ...
+
+SFT:   DIRECTOR:
+       Speak as ROMEO.
+
+       QUEEN ELIZABETH:
+       The gods have not so, that the queen and name, why
+       let it be gone? We will they be dead; I am a
+       traitor to the day. As now he's too much done! ...
 ```

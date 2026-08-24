@@ -1,3 +1,5 @@
+from typing import Optional
+
 import torch
 import torch.nn as nn
 
@@ -65,7 +67,13 @@ class GPT(nn.Module):
         elif isinstance(module, nn.Embedding):
             torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
-    def forward(self, idx: torch.Tensor, targets: torch.Tensor = None, kv_caches: list = None) -> tuple:
+    def forward(
+        self,
+        idx: torch.Tensor,
+        targets: Optional[torch.Tensor] = None,
+        kv_caches: Optional[list] = None,
+        ignore_index: int = -100,
+    ) -> tuple:
         # idx shape: (Batch Size, Sequence Length)
         B, T = idx.shape
         
@@ -94,7 +102,9 @@ class GPT(nn.Module):
         if targets is not None:
             logits_flat = logits.view(-1, logits.shape[-1])
             targets_flat = targets.view(-1)
-            loss = torch.nn.functional.cross_entropy(logits_flat, targets_flat)
+            # ignore_index=-100 lets SFT mask loss on prompt tokens (train_sft.py) --
+            # pretraining never sets it, so cross_entropy behaves exactly as before.
+            loss = torch.nn.functional.cross_entropy(logits_flat, targets_flat, ignore_index=ignore_index)
             
         return logits, loss, new_kv_caches
 

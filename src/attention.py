@@ -1,4 +1,5 @@
 import math
+from typing import Optional
 
 import torch
 import torch.nn as nn
@@ -46,7 +47,7 @@ class ScaleDotProductAttention(nn.Module):
         super().__init__()
         self.dropout = nn.Dropout(dropout)
 
-    def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor = None) -> tuple:
+    def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: Optional[torch.Tensor] = None) -> tuple:
         # Shapes: q: (B, num_heads, T, d_k), k: (B, num_heads, T, d_k), v: (B, num_heads, T, d_k)
         d_k = q.shape[-1]
         
@@ -92,7 +93,7 @@ class MultiHeadAttention(nn.Module):
             from src.embeddings import RotaryPositionalEmbedding
             self.rope = RotaryPositionalEmbedding(self.head_dim)
         
-    def forward(self, x: torch.Tensor, kv_cache: tuple = None) -> tuple:
+    def forward(self, x: torch.Tensor, kv_cache: Optional[tuple] = None) -> tuple:
         B, T, C = x.shape
         
         # 1. Project to Q, K, V

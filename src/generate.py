@@ -1,3 +1,5 @@
+from typing import Optional
+
 import torch
 import torch.nn.functional as F
 
@@ -34,8 +36,8 @@ def generate_text(
     block_size: int,
     strategy: str = "greedy",
     temperature: float = 1.0,
-    top_k: int = None,
-    top_p: float = None,
+    top_k: Optional[int] = None,
+    top_p: Optional[float] = None,
     repetition_penalty: float = 1.2,
     use_cache: bool = True
 ) -> torch.Tensor:

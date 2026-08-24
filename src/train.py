@@ -3,6 +3,7 @@ import math
 import os
 import pickle
 import time
+from typing import Any, Optional
 
 import matplotlib
 import numpy as np
@@ -104,11 +105,11 @@ def train_model(
     tokenizer_type: str = "bpe",
     max_iters: int = 1500,
     eval_interval: int = 150,
-    embed_dim: int = None,
-    num_heads: int = None,
-    num_blocks: int = None,
-    block_size: int = None,
-    batch_size: int = None,
+    embed_dim: Optional[int] = None,
+    num_heads: Optional[int] = None,
+    num_blocks: Optional[int] = None,
+    block_size: Optional[int] = None,
+    batch_size: Optional[int] = None,
     use_swiglu: bool = True,
     use_rope: bool = True,
     checkpoint_path: str = "model_checkpoint.pt",
@@ -117,16 +118,42 @@ def train_model(
     save_checkpoint: bool = True,
     save_plot: bool = True,
     verbose: bool = True,
+    use_wandb: bool = False,
+    wandb_project: str = "llmmodel",
 ) -> dict:
     """
     Main training execution function. Architecture args default to src/config.py
     values when not given. Returns a dict of final metrics so callers (e.g. an
     ablation script) can compare runs programmatically instead of scraping stdout.
+
+    use_wandb requires `pip install wandb` and being logged in (`wandb login`);
+    if either is missing this degrades to a printed warning, not a crash.
     """
+    wandb_run = None
+    if use_wandb:
+        try:
+            import wandb
+            wandb_run = wandb.init(project=wandb_project, config={
+                "tokenizer_type": tokenizer_type, "max_iters": max_iters,
+                "use_swiglu": use_swiglu, "use_rope": use_rope,
+                "embed_dim": embed_dim, "num_heads": num_heads,
+                "num_blocks": num_blocks, "block_size": block_size,
+                "batch_size": batch_size,
+            })
+        except ImportError:
+            print("Warning: --wandb was requested but the `wandb` package isn't installed "
+                  "(pip install wandb). Continuing without experiment tracking.")
+        except Exception as e:
+            print(f"Warning: wandb.init() failed ({e}). Continuing without experiment tracking. "
+                  "Run `wandb login` first if you haven't.")
+
     # 1. Set up data tools & custom tokenizer
     with open(DATASET_PATH, "r", encoding="utf-8") as f:
         full_text = f.read()
 
+    # tokenizer's concrete type depends on tokenizer_type (tiktoken's Encoding vs. our
+    # from-scratch tokenizer classes, which share no common base class)
+    tokenizer: Any
     if tokenizer_type == "tiktoken":
         import tiktoken
         tokenizer = tiktoken.get_encoding("gpt2")
@@ -205,9 +232,14 @@ def train_model(
             train_losses.append(losses['train'])
             val_losses.append(losses['val'])
             eval_steps.append(iter_step)
+            ppl_val = np.exp(losses['val'])
             if verbose:
-                ppl_val = np.exp(losses['val'])
                 print(f"Step {iter_step:5d} | LR: {lr:.6f} | Train Loss: {losses['train']:.4f} | Val Loss: {losses['val']:.4f} | Val Perplexity: {ppl_val:.2f}")
+            if wandb_run is not None:
+                wandb_run.log({
+                    "train_loss": losses['train'], "val_loss": losses['val'],
+                    "val_perplexity": ppl_val, "lr": lr,
+                }, step=iter_step)
 
         # Get next random batch
         xb, yb = train_loader.get_batch(batch_size, block_size)
@@ -264,6 +296,9 @@ def train_model(
         if verbose:
             print(f"Trained model weights and config saved successfully to: {checkpoint_path}")
 
+    if wandb_run is not None:
+        wandb_run.finish()
+
     return {
         'tokenizer_type': tokenizer_type,
         'vocab_size': vocab_size,
@@ -293,9 +328,14 @@ if __name__ == "__main__":
     parser.add_argument("--tokenizer", type=str, default="bpe", choices=["bpe", "char", "word", "tiktoken"], help="Tokenizer type")
     parser.add_argument("--iters", type=int, default=1000, help="Training iterations")
     parser.add_argument("--eval_interval", type=int, default=100, help="Evaluation step interval")
+    parser.add_argument("--wandb", action="store_true", help="Log metrics to Weights & Biases (requires `pip install wandb` and `wandb login`)")
+    parser.add_argument("--wandb_project", type=str, default="llmmodel", help="W&B project name")
     args = parser.parse_args()
-    
-    train_model(tokenizer_type=args.tokenizer, max_iters=args.iters, eval_interval=args.eval_interval)
+
+    train_model(
+        tokenizer_type=args.tokenizer, max_iters=args.iters, eval_interval=args.eval_interval,
+        use_wandb=args.wandb, wandb_project=args.wandb_project,
+    )
 
 
 

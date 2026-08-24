@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: llmmodel-demo
+    env: python
+    plan: free
+    buildCommand: >
+      pip install torch --index-url https://download.pytorch.org/whl/cpu &&
+      pip install -e . --no-deps &&
+      grep -v -E "^torch|^PyQt5" requirements.txt | pip install -r /dev/stdin &&
+      python src/train.py --tokenizer bpe --iters 1500 --eval_interval 500
+    startCommand: python webui/app.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
