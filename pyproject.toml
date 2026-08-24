@@ -7,6 +7,7 @@ name = "llmmodel"
 version = "0.1.0"
 description = "Decoder-only GPT-style LLM implemented from scratch in PyTorch (RoPE, SwiGLU, RMSNorm, KV cache)."
 requires-python = ">=3.9"
+license = { text = "MIT" }
 dynamic = ["dependencies"]
 
 [project.optional-dependencies]

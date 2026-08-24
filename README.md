@@ -1,10 +1,47 @@
 # Decoder-Only Large Language Model (LLM) from Scratch
 
 [![Tests](https://github.com/mahimaapriyadharshinis/Llm_M/actions/workflows/tests.yml/badge.svg)](https://github.com/mahimaapriyadharshinis/Llm_M/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 An end-to-end educational and production-level Generative Pre-trained Transformer (GPT-style) Language Model implemented completely from scratch using **Python** and **PyTorch**. 
 
 This project demonstrates the complete engineering pipeline of modern Large Language Models: tokenization strategies, scaled self-attention, SOTA Transformer layer architectures (LLaMA 3 standards), autoregressive decoding, and a web dashboard interface.
+
+---
+
+## Results at a Glance
+
+**Sample generation** (from `model_checkpoint.pt`, prompt `"ROMEO:\n"`, temperature 0.7 / top-k 40 / top-p 0.9):
+```text
+ROMEO:
+Ay, but I pray, speak.
+
+Nurse:
+Why art thou so well; for this is not a
+duke to-morrow, and what's in't, I beseech you.
+
+ROMEO:
+What news? that's my brother so much to me?
+
+CAPULET:
+Farewell, sir; I will give her honour on the
+the house: he hath been gone, we have fought with him, if
+in your mother were his life be said, 'tis my son
+sue the people's love.
+```
+
+**The architectural claims below are backed by measured ablations, not just cited from papers** (full methodology in [Section 6](#6-ablation-studies)):
+
+| Ablation | Result |
+|---|---|
+| RoPE vs. sinusoidal positions | RoPE wins clearly: val loss **2.04** vs **2.84** (perplexity 7.6 vs 17.2) |
+| SwiGLU+RMSNorm vs. GELU+LayerNorm | SwiGLU wins: val loss **2.04** vs **2.15** |
+
+![Ablation comparison](experiments/ablation_comparison.png)
+
+Causal masking is also verified visually via per-head attention heatmaps ([Section 6](#attention-visualization)) rather than just asserted:
+
+![Attention heatmap](experiments/attention_heatmap.png)
 
 ---
 
